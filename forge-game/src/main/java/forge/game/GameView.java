@@ -230,6 +230,9 @@ public class GameView extends TrackableObject {
                     GameEntityView.get(defender),
                     isBlocked ? CardView.getCollection(blockers) : null,
                     CardView.getCollection(blockers));
+            for (final Card attacker : b.getAttackers()) {
+                combatView.setCombatDamage(attacker.getView(), attacker.getNetCombatDamage());
+            }
         }
         set(TrackableProperty.CombatView, combatView);
     }
