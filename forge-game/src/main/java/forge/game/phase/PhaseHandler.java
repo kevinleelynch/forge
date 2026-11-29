@@ -1045,7 +1045,8 @@ public class PhaseHandler implements java.io.Serializable, IHasForgeLog {
 
         if (startGameHook != null) {
             startGameHook.run();
-            givePriorityToPlayer = true;
+            // CR 502.4: still no priority if the hook left the game in the untap step
+            givePriorityToPlayer = phase != PhaseType.UNTAP;
         }
     }
 
