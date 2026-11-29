@@ -153,14 +153,18 @@ public class PlaySpellAbility {
         return GameActionUtil.addOptionalCosts(choosen, list);
     }
 
+    /** The card a RepeatEach ability is on now, named by its ShowCurrentCard parameter, or null. */
+    public static Card currentCard(final SpellAbility sa) {
+        if (sa == null || !sa.hasParam("ShowCurrentCard")) {
+            return null;
+        }
+        return Iterables.getFirst(AbilityUtils.getDefinedCards(sa.getHostCard(), sa.getParam("ShowCurrentCard"), sa), null);
+    }
+
     public static boolean payCostDuringAbilityResolve(final PlayerController controller, final Player p, final Cost cost, SpellAbility sourceAbility, String prompt) {
         final Card source = sourceAbility.getHostCard();
         // Only human player pays this way
-        Card current = null; // Used in spells with RepeatEach effect to distinguish cards, Cut the Tethers
-        if (sourceAbility.hasParam("ShowCurrentCard")) {
-            CardCollection iterable = AbilityUtils.getDefinedCards(source, sourceAbility.getParam("ShowCurrentCard"), sourceAbility);
-            current = Iterables.getFirst(iterable, null);
-        }
+        Card current = currentCard(sourceAbility); // Used in spells with RepeatEach effect to distinguish cards, Cut the Tethers
 
         final List<CostPart> parts = cost.getCostParts();
         final List<CostPart> remainingParts = new ArrayList<>(parts);
