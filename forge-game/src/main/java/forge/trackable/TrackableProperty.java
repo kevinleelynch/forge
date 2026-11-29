@@ -234,6 +234,7 @@ public enum TrackableProperty {
     BandsWithDefenders(TrackableTypes.GenericMapType, FreezeMode.IgnoresFreeze),
     BandsWithBlockers(TrackableTypes.GenericMapType, FreezeMode.IgnoresFreeze),
     BandsWithPlannedBlockers(TrackableTypes.GenericMapType, FreezeMode.IgnoresFreeze),
+    AttackersCombatDamage(TrackableTypes.GenericMapType, FreezeMode.IgnoresFreeze),
 
     //Game
     Players(TrackableTypes.PlayerViewCollectionType),

@@ -31,6 +31,7 @@ public class CombatView extends TrackableObject {
         set(TrackableProperty.BandsWithBlockers, new ConcurrentHashMap<FCollection<CardView>, FCollection<CardView>>());
         set(TrackableProperty.AttackersWithPlannedBlockers, new ConcurrentHashMap<CardView, FCollection<CardView>>());
         set(TrackableProperty.BandsWithPlannedBlockers, new ConcurrentHashMap<FCollection<CardView>, FCollection<CardView>>());
+        set(TrackableProperty.AttackersCombatDamage, new ConcurrentHashMap<CardView, Integer>());
     }
     private Map<CardView, GameEntityView> getAttackersWithDefenders() {
         return get(TrackableProperty.AttackersWithDefenders);
@@ -49,6 +50,24 @@ public class CombatView extends TrackableObject {
     }
     private Map<FCollection<CardView>, FCollection<CardView>> getBandsWithPlannedBlockers() {
         return get(TrackableProperty.BandsWithPlannedBlockers);
+    }
+
+    private Map<CardView, Integer> getAttackersCombatDamage() {
+        return get(TrackableProperty.AttackersCombatDamage);
+    }
+
+    /**
+     * @param attacker
+     * @return the combat damage the attacker deals, which is its toughness
+     *         when an effect such as Doran's says so, or {@code null} when not known.
+     */
+    public Integer getCombatDamage(final CardView attacker) {
+        Map<CardView, Integer> damage = getAttackersCombatDamage();
+        return damage == null ? null : damage.get(attacker);
+    }
+
+    public void setCombatDamage(final CardView attacker, final int damage) {
+        getAttackersCombatDamage().put(attacker, damage);
     }
 
     public int getNumAttackers() {
