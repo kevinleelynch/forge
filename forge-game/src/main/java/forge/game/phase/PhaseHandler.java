@@ -671,7 +671,7 @@ public class PhaseHandler implements IHasForgeLog {
                         }
                         // commander-agents: a person who won't pay goes back to declaring attackers, the rest of
                         // the attack still declared (CR 508.1i), rather than losing the attack
-                        if (!whoDeclares.getController().isAI()) {
+                        if (!Objects.requireNonNullElse(attacker.getController().getDeclaresAttackers(), attacker.getController()).getController().isAI()) {
                             for (Card c : untapFromCancel) {
                                 c.setTapped(false);
                             }
