@@ -2162,7 +2162,10 @@ public class PlayerControllerHuman extends PlayerController implements IGameCont
             }
             return getGui().confirm(cardView, question.replaceAll("\n", " "));
         }
-        final boolean result = InputConfirm.confirm(this, sa, question);
+        // A RepeatEach payment such as Sylvan Library's names and shows the card it is for
+        final Card current = PlaySpellAbility.currentCard(sa);
+        final boolean result = current == null ? InputConfirm.confirm(this, sa, question)
+                : InputConfirm.confirm(this, current.getView(), sa, question + "\n" + localizer.getMessage("lblCurrentCard") + ": " + current.getName());
         if (result) {
             macros().addRememberedAction(new PayCostAction(sa.getCardView()));
         }
