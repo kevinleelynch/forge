@@ -538,6 +538,9 @@ public class PhaseHandler implements java.io.Serializable, IHasForgeLog {
 
         if (CombatUtil.canAttack(playerTurn)) {
             boolean success = false;
+            // commander-agents: the attackers whose taxes are paid, and at what, so a declaration made again
+            // doesn't charge them twice
+            final Map<Card, GameEntity> paidFor = new HashMap<>();
             do {
                 if (game.isGameOver()) { // they just like to close window at any moment
                     return;
@@ -579,13 +582,30 @@ public class PhaseHandler implements java.io.Serializable, IHasForgeLog {
                 }
 
                 for (final Card attacker : combat.getAttackers()) {
+                    final GameEntity defender = combat.getDefenderByAttacker(attacker);
+                    if (defender != null && defender.equals(paidFor.get(attacker))) {
+                        continue;
+                    }
                     // TODO currently doesn't refund previous attackers (can really only happen if you cancel paying for a creature with an attack requirement that could be satisfied without a tax)
                     final boolean canAttack = CombatUtil.checkPropagandaEffects(game, attacker, combat, possibleExerters);
 
-                    if (!canAttack) {
+                    if (canAttack) {
+                        paidFor.put(attacker, defender);
+                    } else {
                         combat.removeFromCombat(attacker);
                         if (untapFromCancel.contains(attacker)) {
                             attacker.setTapped(false);
+                        }
+                        // commander-agents: a person who won't pay goes back to declaring attackers, the rest of
+                        // the attack still declared (CR 508.1i), rather than losing the attack
+                        if (!whoDeclares.getController().isAI()) {
+                            for (Card c : untapFromCancel) {
+                                c.setTapped(false);
+                            }
+                            combat.removeAbsentCombatants();
+                            combat.initConstraints();
+                            success = false;
+                            break;
                         }
                         success = CombatUtil.validateAttackers(combat);
                         if (!success) {
