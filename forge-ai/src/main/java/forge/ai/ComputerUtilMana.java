@@ -175,9 +175,24 @@ public class ComputerUtilMana {
         // Filter abilities need another source to pay for them, so they're the worse pick
         // while ordinary sources can cover the cost on their own. Once they can't, the filters have to be
         // activated first, while there are still sources left to pay for them.
-        final int freeMana = orderedCards.stream().mapToInt(c -> getAIPlayableMana(c).stream()
-                .filter(m -> getGenericCostToActivate(m) == 0).mapToInt(m -> m.amountOfManaGenerated(true)).max().orElse(0)).sum();
-        final boolean filtersFirst = freeMana < cost.getConvertedManaCost();
+        // Creatures are tapped last (commander-agents: lands before mana creatures), so they don't count
+        // here: a filter is worth activating while a land can still pay for it. Nor does a card with a filter
+        // ability (Wooded Bastion's other ability makes {C}): its tap is worth more on the filter. Nor does mana
+        // from a source that is used up (Lotus Petal, Treasures), which is sorted after the creatures.
+        final int freeMana = orderedCards.stream().filter(ComputerUtilMana::isFreeSource)
+                .mapToInt(c -> getAIPlayableMana(c).stream().filter(m -> !isUsedUp(m))
+                .filter(m -> getManaCostToActivate(m).getCMC() == 0).mapToInt(m -> m.amountOfManaGenerated(true)).max().orElse(0)).sum();
+        boolean filtersFirst = freeMana < cost.getConvertedManaCost();
+        // The same when those sources can't make enough of a color the cost needs: a filter used late would
+        // still be activated and waste a land on mana nothing needs (commander-agents)
+        for (final ManaCostShard shard : cost.getDistinctShards()) {
+            if (filtersFirst || shard.isGeneric() || shard == ManaCostShard.X) {
+                continue;
+            }
+            final long free = sourcesForShards.get(shard).stream().filter(m -> !isUsedUp(m))
+                    .map(SpellAbility::getHostCard).distinct().filter(ComputerUtilMana::isFreeSource).count();
+            filtersFirst = free < cost.getUnpaidShards(shard);
+        }
 
         for (final ManaCostShard shard : sourcesForShards.keySet()) {
             final Collection<SpellAbility> abilities = sourcesForShards.get(shard);
@@ -232,10 +247,29 @@ public class ComputerUtilMana {
                 return ability1.compareTo(ability2);
             });
 
-            // stable partition: filter abilities to the back (or the front when they're needed)
+            // colorless mana can only pay generic, so for generic a source that makes only colorless goes first,
+            // even when its card has another ability, such as Command Beacon (commander-agents)
+            if (shard == ManaCostShard.GENERIC) {
+                final List<SpellAbility> colorless = new ArrayList<>();
+                newAbilities.removeIf(m -> isColorlessOnly(m) && colorless.add(m));
+                newAbilities.addAll(0, colorless);
+            }
+
+            // stable partition: filter abilities after the other non-creature sources but before creatures
+            // (or to the front when they're needed)
             final List<SpellAbility> filters = new ArrayList<>();
-            newAbilities.removeIf(m -> getGenericCostToActivate(m) > 0 && filters.add(m));
+            newAbilities.removeIf(m -> getManaCostToActivate(m).getCMC() > 0 && filters.add(m));
+            // creatures go behind the non-creature sources that can be used again, but stay ahead of
+            // sources that are used up (Treasures, sacrifice outlets), which cost more than a tap
+            final List<SpellAbility> creatures = new ArrayList<>();
+            final List<SpellAbility> usedUp = new ArrayList<>();
+            if (!filtersFirst) {
+                newAbilities.removeIf(m -> m.getHostCard().isCreature() && creatures.add(m));
+                newAbilities.removeIf(m -> isUsedUp(m) && usedUp.add(m));
+            }
             newAbilities.addAll(filtersFirst ? 0 : newAbilities.size(), filters);
+            newAbilities.addAll(creatures);
+            newAbilities.addAll(usedUp);
 
             if (DEBUG_MANA_PAYMENT) {
                 System.out.println("Sorted Abilities: " + newAbilities);
@@ -659,6 +693,8 @@ public class ComputerUtilMana {
         boolean purePhyrexian = cost.containsOnlyPhyrexianMana();
         boolean hasConverge = sa.getHostCard().hasConverge();
         Multimap<ManaCostShard, SpellAbility> sourcesForShards = getSourcesForShards(cost, sa, ai, test, checkPlayable, hasConverge);
+        // test mode: colored or hybrid symbols that filters have added to the cost (commander-agents)
+        final List<ManaCostShard> filterDebt = new ArrayList<>();
 
         int testEnergyPool = ai.getCounters(CounterEnumType.ENERGY);
         ManaCostShard toPay = null;
@@ -772,8 +808,8 @@ public class ComputerUtilMana {
                 continue;
             }
 
-            final int manaCostToActivate = getGenericCostToActivate(saPayment);
-            if (!test && manaCostToActivate > 0) {
+            final ManaCost manaCostToActivate = getManaCostToActivate(saPayment);
+            if (!test && manaCostToActivate.getCMC() > 0) {
                 // A Signet-like source is about to be activated: float the mana for its own cost first,
                 // from a source the remaining cost can spare, so that its cost payment doesn't grab a
                 // land that's needed for a colored shard.
@@ -801,9 +837,29 @@ public class ComputerUtilMana {
                 }
 
                 String manaProduced = predictMana(saPayment, ai, toPay);
-                payMultipleMana(cost, manaProduced, ai);
+                if (manaCostToActivate.getCMC() > 0) {
+                    // A real payment pays a filter's cost before the filter is used, so another filter's
+                    // output never pays it: keep those symbols out of reach of this filter's mana.
+                    final Map<ManaCostShard, Integer> hidden = new HashMap<>();
+                    for (final ManaCostShard s : new HashSet<>(filterDebt)) {
+                        final int k = Math.min(Collections.frequency(filterDebt, s), cost.getUnpaidShards(s));
+                        if (k > 0) {
+                            cost.decreaseShard(s, k);
+                            hidden.put(s, k);
+                        }
+                    }
+                    payMultipleMana(cost, manaProduced, ai);
+                    hidden.forEach(cost::increaseShard);
+                    for (final ManaCostShard s : manaCostToActivate) {
+                        if (!s.isGeneric()) {
+                            filterDebt.add(s);
+                        }
+                    }
+                } else {
+                    payMultipleMana(cost, manaProduced, ai);
+                }
                 // the mana to activate the ability has to come from the remaining sources
-                cost.increaseGenericMana(manaCostToActivate);
+                cost.addManaCost(manaCostToActivate);
 
                 // remove to prevent re-usage since resources don't get consumed
                 sourcesForShards.values().removeIf(CardTraitPredicates.isHostCard(saPayment.getHostCard()));
@@ -929,17 +985,28 @@ public class ComputerUtilMana {
         final ManaCostBeingPaid remaining = new ManaCostBeingPaid(cost);
         payMultipleMana(remaining, predictMana(filter, ai, toPay), ai);
 
-        int toFloat = getGenericCostToActivate(filter) - manapool.totalMana();
+        final ManaCost filterCost = getManaCostToActivate(filter);
+        // a colored or hybrid symbol in the filter's cost (commander-agents: Wooded Bastion's {G/W}) needs mana that fits it
+        ManaCostShard symbol = null;
+        for (final ManaCostShard s : filterCost) {
+            if (!s.isGeneric()) {
+                symbol = s;
+            }
+        }
+        int toFloat = filterCost.getCMC() - manapool.totalMana();
         final List<SpellAbility> candidates = new ArrayList<>(sourcesForShards.get(ManaCostShard.GENERIC));
         while (toFloat > 0) {
             SpellAbility chosen = null;
             for (final SpellAbility m : candidates) {
                 final Card host = m.getHostCard();
-                if (host.equals(filterHost) || getGenericCostToActivate(m) > 0 || isManaSourceReserved(ai, host)) {
+                if (host.equals(filterHost) || getManaCostToActivate(m).getCMC() > 0 || isManaSourceReserved(ai, host)) {
                     continue;
                 }
                 m.setActivatingPlayer(ai);
                 if (!m.canPlay() || !CostPayment.canPayAdditionalCosts(m.getPayCosts(), m, effect)) {
+                    continue;
+                }
+                if (symbol != null && !chooseColorFor(symbol, m, ai)) {
                     continue;
                 }
                 // don't take the last source of a color the rest of the cost still needs
@@ -985,6 +1052,51 @@ public class ComputerUtilMana {
             toFloat -= manapool.totalMana() - before;
         }
         return true;
+    }
+
+    /**
+     * A mana ability whose cost sacrifices something (Lotus Petal, Treasures, Ashnod's Altar) uses that up,
+     * which costs more than tapping a creature; paying life does not count (commander-agents).
+     */
+    private static boolean isUsedUp(final SpellAbility m) {
+        return m.getPayCosts() != null && m.getPayCosts().getCostParts().stream().anyMatch(p -> p instanceof CostSacrifice);
+    }
+
+    /** A mana ability that makes nothing but colorless mana, such as Command Beacon or Sol Ring (commander-agents). */
+    private static boolean isColorlessOnly(final SpellAbility m) {
+        final AbilityManaPart mp = m.getManaPart();
+        if (mp == null || mp.isAnyMana() || mp.isComboMana() || mp.isSpecialMana()) {
+            return false;
+        }
+        final String produced = mp.getOrigProduced().trim();
+        return !produced.isEmpty() && Arrays.stream(produced.split(" ")).allMatch("C"::equals);
+    }
+
+    /**
+     * A source whose mana can be counted on before any filter is used (commander-agents): not a creature, which
+     * is tapped last, and not a card with a filter ability, whose tap is worth more on the filter.
+     */
+    private static boolean isFreeSource(final Card c) {
+        return !c.isCreature() && getAIPlayableMana(c).stream().noneMatch(m -> getManaCostToActivate(m).getCMC() > 0);
+    }
+
+    /**
+     * True when the mana ability can make a color that pays the symbol; a source that chooses its color is
+     * set to that color (commander-agents).
+     */
+    private static boolean chooseColorFor(final ManaCostShard symbol, final SpellAbility m, final Player ai) {
+        final AbilityManaPart mp = m.getManaPart();
+        for (final byte c : MagicColor.WUBRG) {
+            final String color = MagicColor.toShortString(c);
+            if (!ai.getManaPool().canPayForShardWithColor(symbol, c) || !mp.canProduce(color, m)) {
+                continue;
+            }
+            if (mp.isAnyMana() || mp.isComboMana()) {
+                mp.setExpressChoice(color);
+            }
+            return true;
+        }
+        return false;
     }
 
     /**
@@ -1321,13 +1433,23 @@ public class ComputerUtilMana {
                 MultimapBuilder.enumKeys(ManaCostShard.class).linkedHashSetValues().build();
 
         // filter abilities add generic mana to the cost when used, so keep generic sources at hand for them
-        final boolean hasFilterSources = manaAbilityMap.get(ManaAtom.GENERIC).stream().anyMatch(m -> getGenericCostToActivate(m) > 0);
+        final boolean hasFilterSources = manaAbilityMap.get(ManaAtom.GENERIC).stream().anyMatch(m -> getManaCostToActivate(m).getCMC() > 0);
         if ((cost.getGenericManaAmount() > 0 || cost.hasAnyKind(ManaAtom.OR_2_GENERIC) || hasFilterSources) && manaAbilityMap.containsKey(ManaAtom.GENERIC)) {
             res.putAll(ManaCostShard.GENERIC, manaAbilityMap.get(ManaAtom.GENERIC));
         }
 
-        // loop over cost parts
-        for (ManaCostShard shard : cost.getDistinctShards()) {
+        // loop over cost parts, and the colored or hybrid symbol a filter costs (commander-agents), which
+        // joins the cost when that filter is used
+        final Set<ManaCostShard> shardsToFill = new LinkedHashSet<>(Lists.newArrayList(cost.getDistinctShards()));
+        final Set<ManaCostShard> filterSymbols = new HashSet<>();
+        for (final SpellAbility m : manaAbilityMap.get(ManaAtom.GENERIC)) {
+            for (final ManaCostShard s : getManaCostToActivate(m)) {
+                if (!s.isGeneric() && shardsToFill.add(s)) {
+                    filterSymbols.add(s);
+                }
+            }
+        }
+        for (ManaCostShard shard : shardsToFill) {
             if (DEBUG_MANA_PAYMENT) {
                 System.out.println("DEBUG_MANA_PAYMENT: shard = " + shard);
             }
@@ -1355,6 +1477,10 @@ public class ComputerUtilMana {
                 // apply mana color change matrix here
                 if (ai.getManaPool().canPayForShardWithColor(shard, colorint.byteValue())) {
                     for (SpellAbility sa : manaAbilityMap.get(colorint)) {
+                        // a filter's own cost is never paid by another filter (prepayFilterManaAbility skips them)
+                        if (filterSymbols.contains(shard) && getManaCostToActivate(sa).getCMC() > 0) {
+                            continue;
+                        }
                         if (!res.get(shard).contains(sa)) {
                             res.put(shard, sa);
                         }
@@ -1876,9 +2002,22 @@ public class ComputerUtilMana {
     }
 
     /**
+     * The whole mana cost of activating a mana ability, colored and hybrid shards included
+     * (commander-agents: Wooded Bastion's {G/W}); ManaCost.ZERO when it costs no mana.
+     */
+    public static ManaCost getManaCostToActivate(final SpellAbility ma) {
+        final Cost cost = ma.getPayCosts();
+        if (cost == null || !cost.hasManaCost()) {
+            return ManaCost.ZERO;
+        }
+        return cost.getCostMana().getMana();
+    }
+
+    /**
      * A "filter" mana ability is a plain "{N}, {T}: Add ..." that produces more mana than it costs,
-     * such as the Signets or the Odyssey filter lands. Those are the only mana abilities with a
-     * mana cost that the AI knows how to pay for.
+     * such as the Signets or the Odyssey filter lands, or a "{C/D}, {T}: Add ..." with a single colored
+     * or hybrid symbol, such as the Shadowmoor filter lands (commander-agents). Those are the only mana
+     * abilities with a mana cost that the AI knows how to pay for.
      */
     private static boolean isFilterManaAbility(final SpellAbility ma) {
         if (ma.getApi() != ApiType.Mana || ma.getSubAbility() != null) {
@@ -1886,7 +2025,11 @@ public class ComputerUtilMana {
         }
         final Cost cost = ma.getPayCosts();
         final ManaCost manaCost = cost.getCostMana().getMana();
-        if (!manaCost.isPureGeneric() || manaCost.getGenericCost() <= 0) {
+        final boolean genericOnly = manaCost.isPureGeneric() && manaCost.getGenericCost() > 0;
+        final List<ManaCostShard> symbols = Lists.newArrayList(manaCost);
+        final boolean oneSymbol = manaCost.getGenericCost() == 0 && symbols.size() == 1
+                && !symbols.get(0).isGeneric() && symbols.get(0) != ManaCostShard.X;
+        if (!genericOnly && !oneSymbol) {
             return false;
         }
         for (final CostPart part : cost.getCostParts()) {
@@ -1895,11 +2038,12 @@ public class ComputerUtilMana {
             }
         }
         final AbilityManaPart mp = ma.getManaPart();
-        if (mp == null || mp.isComboMana() || mp.isAnyMana() || mp.isSpecialMana() || mp.getOrigProduced().contains("Chosen")) {
+        if (mp == null || mp.isAnyMana() || mp.isSpecialMana() || mp.getOrigProduced().contains("Chosen")) {
             return false;
         }
         final int amount = AbilityUtils.calculateAmount(ma.getHostCard(), ma.getParamOrDefault("Amount", "1"), ma);
-        return mp.getOrigProduced().split(" ").length * amount > manaCost.getGenericCost();
+        final int produced = mp.isComboMana() ? amount : mp.getOrigProduced().split(" ").length * amount;
+        return produced > manaCost.getCMC();
     }
 
     /**
