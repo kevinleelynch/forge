@@ -1010,6 +1010,20 @@ public final class CMatchUI
         showOverlay = true;
     }
 
+    /**
+     * Asked when a game ends (commander-agents 0.20.5); true means the caller shows its own end of game, and Forge's
+     * win and lose screen is not made.
+     */
+    public static volatile java.util.function.Predicate<CMatchUI> endOfGame;
+
+    /** Closes this finished game's tab without asking to concede (commander-agents 0.20.5). */
+    public void closeFinishedMatch() {
+        FThreads.invokeInEdtNowOrLater(() -> {
+            view.armBypassConcedeOnClose();
+            Singletons.getView().getNavigationBar().closeTab(getScreen());
+        });
+    }
+
     @Override
     public void finishGame() {
         FloatingZone.closeAll(); //ensure floating card areas cleared and closed after the game
@@ -1017,6 +1031,10 @@ public final class CMatchUI
         revealZonesShown.clear();
         if (isNetGame()) {
             writeMatchPreferences();
+        }
+        if (endOfGame != null && endOfGame.test(this)) {
+            // commander-agents 0.20.5: the table shows its own results screen.
+            return;
         }
         final GameView gameView = getGameView();
         if (hasLocalPlayers() || gameView.isMatchOver()) {
@@ -1805,6 +1823,14 @@ public final class CMatchUI
                 if (reconnectingHandle != null) { reconnectingHandle.dismiss(); reconnectingHandle = null; }
                 userDismissedReconnectDialog = false;
                 if (client != null) ReconnectModals.showSeatLost(client, this::returnToMainMenu);
+                break;
+            case BACK_IN_LOBBY:
+                // The game on this screen ended on the host while we were away (commander-agents 0.20.3): close it,
+                // keeping the connection, so the lobby shows again.
+                if (reconnectingHandle != null) { reconnectingHandle.dismiss(); reconnectingHandle = null; }
+                userDismissedReconnectDialog = false;
+                view.armBypassConcedeOnClose();
+                Singletons.getView().getNavigationBar().closeTab(screen);
                 break;
         }
     }

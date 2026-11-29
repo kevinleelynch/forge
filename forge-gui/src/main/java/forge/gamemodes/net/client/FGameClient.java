@@ -32,7 +32,9 @@ import java.util.concurrent.TimeUnit;
 
 public class FGameClient implements IToServer, IHasForgeLog {
 
-    public enum ReconnectState { CONNECTED, RECONNECTING, FAILED, SEAT_LOST }
+    public enum ReconnectState { CONNECTED, RECONNECTING, FAILED, SEAT_LOST,
+        /** Back after a drop, but the game this computer still shows has ended on the host (commander-agents 0.20.3). */
+        BACK_IN_LOBBY }
 
     public enum DisconnectMode {
         /**
@@ -490,6 +492,105 @@ public class FGameClient implements IToServer, IHasForgeLog {
     private static final java.util.List<java.util.function.Consumer<ReconnectState>> RECONNECT_LISTENERS =
             new java.util.concurrent.CopyOnWriteArrayList<>();
 
+    /**
+     * The host's note that no game is running, sent to a player who logs in to the lobby (commander-agents 0.20.3), so
+     * a computer that dropped during a game and came back after it ended knows that game is over.
+     */
+    public static final class NoMatchEvent implements NetEvent {
+        private static final long serialVersionUID = 1L;
+
+        @Override
+        public String toString() {
+            return "NoMatch";
+        }
+    }
+
+    /**
+     * The host's word on a held seat this computer asked for without its code (commander-agents 0.20.9). Its own event
+     * type, never a chat line, so another player cannot send it: the host passes on only chat lines.
+     */
+    public static final class SeatHeldEvent implements NetEvent {
+        private static final long serialVersionUID = 1L;
+        /** True while the host is asked; false when the host said no (or the seat is not free), and this is final. */
+        private final boolean waiting;
+
+        public SeatHeldEvent(final boolean waiting) {
+            this.waiting = waiting;
+        }
+
+        public boolean isWaiting() {
+            return waiting;
+        }
+
+        @Override
+        public String toString() {
+            return waiting ? "SeatHeld (asking the host)" : "SeatHeld (refused)";
+        }
+    }
+
+    /**
+     * The hidden seat code (commander-agents 0.20.8): the host sends a code for this player's seat, and every login sends
+     * it back, so a held seat goes back only to the computer that held it. Never shown or logged.
+     */
+    public static final class SeatCodeEvent implements NetEvent {
+        private static final long serialVersionUID = 1L;
+        private final String code;
+
+        public SeatCodeEvent(final String code) {
+            this.code = code;
+        }
+
+        public String getCode() {
+            return code;
+        }
+
+        /** Never the code: events are printed in logs. */
+        @Override
+        public String toString() {
+            return "SeatCode (hidden)";
+        }
+    }
+
+    private volatile String seatCode;
+    private volatile java.util.function.Consumer<String> seatCodeListener;
+    private volatile Runnable seatHeldListener;
+    private volatile Runnable seatWaitingListener;
+
+    public void setSeatCode(final String code) {
+        seatCode = code;
+    }
+
+    public String getSeatCode() {
+        return seatCode;
+    }
+
+    /** Told each new code from the host, to keep it for the next time. */
+    public void setSeatCodeListener(final java.util.function.Consumer<String> listener) {
+        seatCodeListener = listener;
+    }
+
+    /** Told when the host refused this computer a held seat. */
+    public void setSeatHeldListener(final Runnable listener) {
+        seatHeldListener = listener;
+    }
+
+    /** Told when the host is being asked to let this computer back in; the connection stays open meanwhile. */
+    public void setSeatWaitingListener(final Runnable listener) {
+        seatWaitingListener = listener;
+    }
+
+    /** Set by the host's no game note; read once by the next lobby update. */
+    private volatile boolean hostSaysNoMatch;
+
+    /**
+     * True when a lobby update with this seat means a reconnecting client is back (commander-agents 0.20.1): no game
+     * is held, or the held game is over (a drop between games), so there is no game to wait for. A game still on is
+     * resumed by the game being resent instead.
+     */
+    public static boolean backInLobby(final boolean holdsGame, final boolean heldGameOver, final int slot) {
+        return slot >= 0 && (!holdsGame || heldGameOver);
+    }
+
     /** Told every reconnect state change of every client in this program (a drop, each attempt, back, failed). */
     public static void addReconnectListener(final java.util.function.Consumer<ReconnectState> listener) {
         RECONNECT_LISTENERS.add(listener);
@@ -501,6 +602,38 @@ public class FGameClient implements IToServer, IHasForgeLog {
             if (msg instanceof HeartbeatEvent) {
                 // Echo from server; its only purpose is to keep our READER_IDLE timer from firing
                 netLog.debug("[Heartbeat] received");
+                return;
+            }
+            if (msg instanceof SeatCodeEvent sce) {
+                // The host's code for this seat (commander-agents 0.20.8): kept, and handed on to be saved.
+                seatCode = sce.getCode();
+                final java.util.function.Consumer<String> l = seatCodeListener;
+                if (l != null) {
+                    l.accept(sce.getCode());
+                }
+                return;
+            }
+            if (msg instanceof NoMatchEvent) {
+                hostSaysNoMatch = true;
+                return;
+            }
+            if (msg instanceof SeatHeldEvent held) {
+                if (held.isWaiting()) {
+                    netLog.info("[Reconnect] The host holds this seat; asking the host to let this computer in");
+                    final Runnable l = seatWaitingListener;
+                    if (l != null) {
+                        l.run();
+                    }
+                    return;
+                }
+                // Retrying would only be refused again: stop, and say why.
+                netLog.info("[Reconnect] The host holds this seat for another computer; not retrying");
+                // The reason first, so it is what the player is told, then the connection closes.
+                final Runnable l = seatHeldListener;
+                if (l != null) {
+                    l.run();
+                }
+                close();
                 return;
             }
             if (msg instanceof MessageEvent event) {
@@ -522,20 +655,27 @@ public class FGameClient implements IToServer, IHasForgeLog {
                 return;
             }
             if (msg instanceof LobbyUpdateEvent event) {
+                // The host's no game note is for the very next lobby update only (commander-agents 0.20.3).
+                final boolean noMatch = hostSaysNoMatch;
+                hostSaysNoMatch = false;
                 // Suppress lobby UI updates while reconnecting so the lobby screen doesn't flash
                 // back over the in-game UI; the resume payload (setGameView) is what tells us
                 // we're back in the match. Seat-lost is signaled explicitly via SeatLostEvent.
                 if (isActiveChannel(ctx.channel()) && getReconnectState() == ReconnectState.RECONNECTING) {
-                    if (clientGui != null && clientGui.getGameView() != null) {
-                        return;
-                    }
-                    if (event.getSlot() < 0) {
+                    final boolean holdsGame = clientGui != null && clientGui.getGameView() != null;
+                    final boolean heldGameOver = holdsGame && clientGui.getGameView().isGameOver();
+                    if (!backInLobby(holdsGame, heldGameOver || noMatch, event.getSlot())) {
                         return;
                     }
                     // Dropped while still in the lobby: there is no game to resume, and a seat in the
                     // lobby means we are back. Without this the resume watch would log in again and again.
                     netLog.info("[Reconnect] Back in the lobby in slot {}", event.getSlot());
                     onResumeResponseReceived();
+                    if (holdsGame && noMatch && !heldGameOver) {
+                        // The game on this screen ended on the host while we were gone: the screen closes it.
+                        netLog.info("[Reconnect] The game on screen ended on the host while we were away");
+                        notifyReconnectState(ReconnectState.BACK_IN_LOBBY, 0, 0);
+                    }
                 }
                 if (event.getSlot() >= 0) {
                     seated = true;

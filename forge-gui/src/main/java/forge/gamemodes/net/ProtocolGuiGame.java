@@ -55,7 +55,10 @@ public class ProtocolGuiGame extends NetworkGuiGame implements IHasForgeLog {
     public static boolean useDeltaSync = true;
 
     private final GameProtocolSender sender;
+    private final IRemote remote;
     private final DeltaSyncManager syncManager;
+    /** How long a question that failed to send waits for the drop to be noticed (commander-agents 0.20.1). */
+    private static final long FAILED_SEND_WAIT_MILLIS = 10_000;
 
     private boolean initialSyncSent = false;
     private boolean objectsRegistered = false;
@@ -67,6 +70,7 @@ public class ProtocolGuiGame extends NetworkGuiGame implements IHasForgeLog {
     private boolean flushing;
 
     public ProtocolGuiGame(final IRemote remote) {
+        this.remote = remote;
         sender = new GameProtocolSender(remote);
         syncManager = new DeltaSyncManager();
     }
@@ -95,6 +99,7 @@ public class ProtocolGuiGame extends NetworkGuiGame implements IHasForgeLog {
             synchronized (holdLock) {
                 held = true;
                 answerNothing = false;
+                holdLock.notifyAll();
             }
         }
         paused = true;
@@ -166,6 +171,32 @@ public class ProtocolGuiGame extends NetworkGuiGame implements IHasForgeLog {
         }
     }
 
+    /**
+     * A question failed to send. Waits a little for the drop to be noticed: once held, waits for the release; a
+     * release that already came is followed (ask again, or nothing for a seat handed over); with neither, ask again.
+     */
+    private boolean failedSendAskAgain(final ProtocolMethod method, final int releasesBefore) {
+        final long until = System.currentTimeMillis() + FAILED_SEND_WAIT_MILLIS;
+        synchronized (holdLock) {
+            netLog.info("[Reconnect] {} failed to send; waiting for the drop to be noticed", method);
+            while (!held && releases == releasesBefore && System.currentTimeMillis() < until) {
+                try {
+                    holdLock.wait(100);
+                } catch (final InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return false;
+                }
+            }
+            if (held) {
+                return awaitRelease();
+            }
+            if (releases != releasesBefore) {
+                return !answerNothing;
+            }
+            return true;
+        }
+    }
+
     /** Asks and waits; when holding, a question cut off by a drop is asked again once the player is back. */
     private <T> T askHolding(final boolean sync, final ProtocolMethod method, final Object... args) {
         while (true) {
@@ -180,6 +211,14 @@ public class ProtocolGuiGame extends NetworkGuiGame implements IHasForgeLog {
                 updateGameView();
             }
             final T reply = sender.sendAndWait(method, args);
+            if (reply == null && remote.lastSendFailed()) {
+                // The question never reached the player: their empty reply is not an answer (commander-agents
+                // 0.20.1). Wait for the drop to be noticed and follow it; if it is not, ask again.
+                if (failedSendAskAgain(method, releasesBefore)) {
+                    continue;
+                }
+                return null;
+            }
             if (reply == null && cutOffAskAgain(method, releasesBefore)) {
                 continue;
             }

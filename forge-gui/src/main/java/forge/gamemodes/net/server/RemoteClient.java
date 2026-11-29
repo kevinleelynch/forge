@@ -125,13 +125,23 @@ public final class RemoteClient implements IToClient, IHasForgeLog {
         });
     }
 
+    /** Set when the last question failed to leave this computer (commander-agents 0.20.1). */
+    private volatile boolean lastSendFailed;
+
+    @Override
+    public boolean lastSendFailed() {
+        return lastSendFailed;
+    }
+
     @Override
     public Object sendAndWait(final IdentifiableNetEvent event) {
+        lastSendFailed = false;
         replies.initialize(event.getId());
         final Channel ch = channel;
         recordSendIfSaturated(ch);
         final ByteBuf encoded = encodeOnCallingThread(event);
         if (encoded == null) {
+            lastSendFailed = true;
             replies.complete(event.getId(), null);
             return replies.get(event.getId());
         }
@@ -145,6 +155,7 @@ public final class RemoteClient implements IToClient, IHasForgeLog {
                     netLog.error("sendAndWait write failed for {} (event: {}, cause: {})",
                             username, event, f.isCancelled() ? "cancelled" : "no cause");
                 }
+                lastSendFailed = true;
                 replies.complete(event.getId(), null);
             }
         });

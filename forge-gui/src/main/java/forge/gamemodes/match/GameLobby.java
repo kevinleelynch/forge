@@ -776,6 +776,33 @@ public abstract class GameLobby implements IHasGameType {
         onGameStarted();
     }
 
+    /**
+     * Clears a match that failed part way through starting (commander-agents 0.20.1), so the lobby can start again
+     * and friends are not told a game is still running.
+     */
+    public void abandonPreparedMatch() {
+        final HostedMatch m = hostedMatch;
+        if (m != null) {
+            try {
+                m.endCurrentGame();
+            } catch (final RuntimeException e) {
+                // The match never got far enough to end cleanly; clearing it below is what matters.
+            }
+        }
+        onMatchOver();
+    }
+
+    /**
+     * Ends a prepared match after its game (commander-agents 0.20.9, Codex review): a draw does not end a match in
+     * Forge, and with Forge's end of game screen replaced nobody presses Quit, so the lobby would think a game is still
+     * running. The players' screens are left alone, for the results.
+     */
+    public void finishPreparedMatch() {
+        if (hostedMatch != null) {
+            onMatchOver();
+        }
+    }
+
     protected void onMatchOver() {
         hostedMatch = null;
         gameControllers.clear();
