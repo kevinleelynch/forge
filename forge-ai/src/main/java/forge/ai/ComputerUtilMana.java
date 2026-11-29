@@ -177,10 +177,23 @@ public class ComputerUtilMana {
         // while ordinary sources can cover the cost on their own. Once they can't, the filters have to be
         // activated first, while there are still sources left to pay for them. A filter land's own colorless
         // mana doesn't count, since tapping the land for it uses up the filter.
-        final int freeMana = orderedCards.stream().map(ComputerUtilMana::getAIPlayableMana)
-                .filter(abilities -> abilities.stream().noneMatch(m -> getManaToActivate(m) > 0))
-                .mapToInt(abilities -> abilities.stream().mapToInt(m -> m.amountOfManaGenerated(true)).max().orElse(0)).sum();
-        final boolean filtersFirst = freeMana < cost.getConvertedManaCost();
+        // Creatures are tapped last (commander-agents: lands before mana creatures), so they don't count
+        // here: a filter is worth activating while a land can still pay for it. Nor does mana
+        // from a source that is used up (Lotus Petal, Treasures), which is sorted after the creatures.
+        final int freeMana = orderedCards.stream().filter(ComputerUtilMana::isFreeSource)
+                .mapToInt(c -> getAIPlayableMana(c).stream().filter(m -> !isUsedUp(m))
+                .filter(m -> getManaToActivate(m) == 0).mapToInt(m -> m.amountOfManaGenerated(true)).max().orElse(0)).sum();
+        boolean filtersFirst = freeMana < cost.getConvertedManaCost();
+        // The same when those sources can't make enough of a color the cost needs: a filter used late would
+        // still be activated and waste a land on mana nothing needs (commander-agents)
+        for (final ManaCostShard shard : cost.getDistinctShards()) {
+            if (filtersFirst || shard.isGeneric() || shard == ManaCostShard.X) {
+                continue;
+            }
+            final long free = sourcesForShards.get(shard).stream().filter(m -> !isUsedUp(m))
+                    .map(SpellAbility::getHostCard).distinct().filter(ComputerUtilMana::isFreeSource).count();
+            filtersFirst = free < cost.getUnpaidShards(shard);
+        }
 
         for (final ManaCostShard shard : sourcesForShards.keySet()) {
             final Collection<SpellAbility> abilities = sourcesForShards.get(shard);
@@ -235,10 +248,29 @@ public class ComputerUtilMana {
                 return ability1.compareTo(ability2);
             });
 
-            // stable partition: filter abilities to the back (or the front when they're needed)
+            // colorless mana can only pay generic, so for generic a source that makes only colorless goes first,
+            // even when its card has another ability, such as Command Beacon (commander-agents)
+            if (shard == ManaCostShard.GENERIC) {
+                final List<SpellAbility> colorless = new ArrayList<>();
+                newAbilities.removeIf(m -> isColorlessOnly(m) && colorless.add(m));
+                newAbilities.addAll(0, colorless);
+            }
+
+            // stable partition: filter abilities after the other non-creature sources but before creatures
+            // (or to the front when they're needed)
             final List<SpellAbility> filters = new ArrayList<>();
             newAbilities.removeIf(m -> getManaToActivate(m) > 0 && filters.add(m));
+            // creatures go behind the non-creature sources that can be used again, but stay ahead of
+            // sources that are used up (Treasures, sacrifice outlets), which cost more than a tap
+            final List<SpellAbility> creatures = new ArrayList<>();
+            final List<SpellAbility> usedUp = new ArrayList<>();
+            if (!filtersFirst) {
+                newAbilities.removeIf(m -> m.getHostCard().isCreature() && creatures.add(m));
+                newAbilities.removeIf(m -> isUsedUp(m) && usedUp.add(m));
+            }
             newAbilities.addAll(filtersFirst ? 0 : newAbilities.size(), filters);
+            newAbilities.addAll(creatures);
+            newAbilities.addAll(usedUp);
 
             if (DEBUG_MANA_PAYMENT) {
                 System.out.println("Sorted Abilities: " + newAbilities);
@@ -1106,6 +1138,32 @@ public class ComputerUtilMana {
                 sourcesForShards.values().removeIf(s -> s == used || (s.getHostCard().equals(used.getHostCard()) && !s.canPlay()));
             }
         }
+    }
+
+    /**
+     * A mana ability whose cost sacrifices something (Lotus Petal, Treasures, Ashnod's Altar) uses that up,
+     * which costs more than tapping a creature; paying life does not count (commander-agents).
+     */
+    private static boolean isUsedUp(final SpellAbility m) {
+        return m.getPayCosts() != null && m.getPayCosts().getCostParts().stream().anyMatch(p -> p instanceof CostSacrifice);
+    }
+
+    /** A mana ability that makes nothing but colorless mana, such as Command Beacon or Sol Ring (commander-agents). */
+    private static boolean isColorlessOnly(final SpellAbility m) {
+        final AbilityManaPart mp = m.getManaPart();
+        if (mp == null || mp.isAnyMana() || mp.isComboMana() || mp.isSpecialMana()) {
+            return false;
+        }
+        final String produced = mp.getOrigProduced().trim();
+        return !produced.isEmpty() && Arrays.stream(produced.split(" ")).allMatch("C"::equals);
+    }
+
+    /**
+     * A source whose mana can be counted on before any filter is used (commander-agents): not a creature, which
+     * is tapped last, and not a card with a filter ability, whose tap is worth more on the filter.
+     */
+    private static boolean isFreeSource(final Card c) {
+        return !c.isCreature() && getAIPlayableMana(c).stream().noneMatch(m -> getManaToActivate(m) > 0);
     }
 
     /**
