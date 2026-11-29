@@ -941,6 +941,11 @@ public class PlayerControllerHuman extends PlayerController implements IGameCont
     }
 
     protected void reveal(final CardCollectionView cards, final ZoneType zone, final PlayerView owner, String message, boolean addSuffix) {
+        if (player != null && player.hasLost()) {
+            // commander-agents 0.20.7: a player who has lost is shown nothing; the dialog would stop the game until
+            // they pressed OK (face-down cards revealed when another player leaves).
+            return;
+        }
         getGame().getUndoManager().barrier("Information revealed");
         yieldController.maybeInterruptOnReveal();
         if (StringUtils.isBlank(message)) {
@@ -1943,6 +1948,9 @@ public class PlayerControllerHuman extends PlayerController implements IGameCont
 
     @Override
     public void notifyOfValue(final SpellAbility sa, final GameObject realtedTarget, final String value) {
+        if (player != null && player.hasLost()) {
+            return; // commander-agents 0.20.7: nothing waits on a player who has lost
+        }
         getGame().getUndoManager().barrier("Information revealed");
         yieldController.maybeInterruptOnReveal();
         final String message = MessageUtil.formatNotificationMessage(sa, player, realtedTarget, value);
@@ -3774,6 +3782,10 @@ public class PlayerControllerHuman extends PlayerController implements IGameCont
                         pch.getInputQueue().onGameOver(true);
                     }
                 }
+            } else {
+                // The others play on (commander-agents 0.20.4): a question this player was being asked when they
+                // conceded is released, or the game would wait on it forever.
+                getInputQueue().onGameOver(true);
             }
         }
     }

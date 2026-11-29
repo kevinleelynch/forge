@@ -26,11 +26,29 @@ import io.netty.channel.ChannelHandlerContext;
 import java.util.EnumMap;
 import java.util.Iterator;
 
-final class GameClientHandler extends GameProtocolHandler<IGuiGame> implements IHasForgeLog {
+public final class GameClientHandler extends GameProtocolHandler<IGuiGame> implements IHasForgeLog {
+
+    /**
+     * This app's build stamp (commander-agents 0.24.0), sent after the Forge version in the login so the host can turn
+     * away any other build. Null or empty sends the Forge version alone, as Forge does.
+     */
+    public static volatile String clientBuild;
+    /** Between the Forge version and the build stamp in the login's version text (commander-agents 0.24.0). */
+    public static final String BUILD_MARKER = " commander ";
+
+    /** The login's version text: the Forge version, then this app's build when there is one (commander-agents 0.24.0). */
+    static String versionText() {
+        final String build = clientBuild;
+        return build == null || build.isEmpty()
+                ? BuildInfo.getVersionString()
+                : BuildInfo.getVersionString() + BUILD_MARKER + build;
+    }
 
     private final FGameClient client;
     private final IGuiGame gui;
     private Tracker tracker;
+    /** True when this connection kept the tracker of a game the screen already showed: a reconnect of the same computer. */
+    private boolean keptShownTracker;
 
     public GameClientHandler(final FGameClient client) {
         super(true);
@@ -78,7 +96,8 @@ final class GameClientHandler extends GameProtocolHandler<IGuiGame> implements I
                         // still shows the game from before. Keep the screen's tracker, so the resent game and
                         // every later update land on the objects the screen is built from.
                         final GameView shown = gui.getGameView();
-                        this.tracker = shown != null && shown.getTracker() != null ? shown.getTracker() : new Tracker();
+                        keptShownTracker = shown != null && shown.getTracker() != null;
+                        this.tracker = keptShownTracker ? shown.getTracker() : new Tracker();
                         // Encoder uses the tracker to emit IdRef for client→server CardView args
                         // (presence check only — stale detection is server-only).
                         // Ephemerals absent from the tracker serialize as full objects in both directions.
@@ -129,11 +148,14 @@ final class GameClientHandler extends GameProtocolHandler<IGuiGame> implements I
                 // Replace tracker entries with incoming server CardViews so that
                 // IdRef resolution in handleGameEvents gets current state.
                 refreshTrackerCardViews(gv);
-                if (gv.getPlayers() instanceof TrackableCollection<PlayerView> players) {
+                if (keptShownTracker && gv.getPlayers() instanceof TrackableCollection<PlayerView> players) {
                     adoptKnownPlayers(players);
                 }
             }
-            if (protocolMethod == ProtocolMethod.openView && args.length > 0 && args[0] instanceof TrackableCollection<?> mine) {
+            // Only a computer still showing the game from before has players to keep (commander-agents 0.20.8): one
+            // taking over a held seat fresh, after the host let it back in, has none, and copying onto its new ones failed.
+            if (keptShownTracker && protocolMethod == ProtocolMethod.openView && args.length > 0
+                    && args[0] instanceof TrackableCollection<?> mine) {
                 adoptKnownPlayers((TrackableCollection<PlayerView>) mine);
             }
             replicateProps(args);
@@ -253,8 +275,9 @@ final class GameClientHandler extends GameProtocolHandler<IGuiGame> implements I
                 loginName,
                 Integer.parseInt(FModel.getPreferences().getPref(FPref.UI_AVATARS).split(",")[0]),
                 Integer.parseInt(FModel.getPreferences().getPref(FPref.UI_SLEEVES).split(",")[0]),
-                BuildInfo.getVersionString(),
-                GuiBase.getInterface().isLibgdxPort()
+                versionText(),
+                GuiBase.getInterface().isLibgdxPort(),
+                client.getSeatCode() // commander-agents 0.20.8: proves this computer held the seat
         ));
     }
 

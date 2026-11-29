@@ -76,7 +76,8 @@ public class MulliganService {
 
                 Player p = mulligan.getPlayer();
 
-                boolean keep = !mulligan.canMulligan() ||
+                // A player who has lost keeps without being asked (commander-agents 0.20.4).
+                boolean keep = p.hasLost() || !mulligan.canMulligan() ||
                         p.getController().mulliganKeepHand(
                                 firstPlayer,
                                 mulligan.tuckCardsDuringMulligan()

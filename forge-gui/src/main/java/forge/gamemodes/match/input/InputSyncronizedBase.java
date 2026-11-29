@@ -35,7 +35,19 @@ public abstract class InputSyncronizedBase extends InputBase implements InputSyn
     }
 
     public void showAndWait() {
+        // A player who has lost is not asked anything (commander-agents 0.20.4): the question would wait forever.
+        final forge.game.player.Player p = getController().getPlayer();
+        if (p != null && p.hasLost()) {
+            return;
+        }
         getController().getInputQueue().setInput(this);
+        if (p != null && p.hasLost()) {
+            // A concede between the check above and setting the question (commander-agents 0.20.9, Codex review):
+            // the concede already released the queue, so this question is released here instead of waiting forever.
+            // Taken off the queue too (0.20.10, Codex review), so no screen can still show it or send clicks to it.
+            getController().getInputQueue().removeInput(this);
+            relaseLatchWhenGameIsOver();
+        }
         awaitLatchRelease();
     }
 

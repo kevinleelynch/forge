@@ -87,6 +87,314 @@ public final class FServerManager implements IHasForgeLog, HostingServer.Server 
     private static FServerManager instance = null;
     private final Map<Channel, RemoteClient> clients = new ConcurrentHashMap<>();
     private final Map<String, RemoteClient> disconnectedClients = new ConcurrentHashMap<>();
+    /** Each seated player's hidden seat code (commander-agents 0.20.8), by name. Never shown or logged. */
+    private final Map<String, String> seatCodes = new ConcurrentHashMap<>();
+    /** The connection waiting for each held seat while the host is asked (commander-agents 0.20.9), by name. */
+    private final Map<String, PendingLetIn> pendingLetIn = new ConcurrentHashMap<>();
+    private static final java.security.SecureRandom SEAT_CODE_RANDOM = new java.security.SecureRandom();
+    /**
+     * Told the name and request number of a player refused a held seat for want of the right code, so the host can let
+     * that exact request back in (commander-agents 0.22.7, Codex review: an approval by name could admit a newer
+     * connection that arrived before the old prompt closed).
+     */
+    public static volatile java.util.function.BiConsumer<String, Long> onSeatHeld;
+    private static final java.util.concurrent.atomic.AtomicLong LET_IN_REQUESTS = new java.util.concurrent.atomic.AtomicLong();
+    /**
+     * A held seat: the client and the hold's own number, in one entry (commander-agents 0.22.11, Codex review; one entry
+     * since 0.22.12, so a login reads both at once). An approval is tied to the entry it was asked about, and whoever
+     * removes that entry owns the claim; a later hold is a new entry. Forever is set by /skiptimeout, and is read and set
+     * only inside a compute on this seat's entry (commander-agents 0.22.15, Codex review), so the timer can never hand a
+     * seat to AI once the host chose to wait for ever.
+     */
+    private record Hold(RemoteClient client, long id, java.util.concurrent.atomic.AtomicBoolean forever) {
+        Hold(final RemoteClient client, final long id) {
+            this(client, id, new java.util.concurrent.atomic.AtomicBoolean());
+        }
+    }
+    private final Map<String, Hold> holds = new ConcurrentHashMap<>();
+    private static final java.util.concurrent.atomic.AtomicLong HOLDS = new java.util.concurrent.atomic.AtomicLong();
+    /** For tests only: runs on the network thread just before a Let back in claims its seat. */
+    public static volatile Runnable beforeLetInClaim;
+    /** For tests only: runs on the network thread just before a dropped player's reconnect timer is registered. */
+    public static volatile Runnable beforeReconnectTimer;
+    /** The longest review flag a player may send (commander-agents 0.22.7). */
+    private static final int FLAG_MAX_LENGTH = 4000;
+
+    /** A new random seat code: 16 bytes as hex. */
+    private static String newSeatCode() {
+        final byte[] b = new byte[16];
+        SEAT_CODE_RANDOM.nextBytes(b);
+        return java.util.HexFormat.of().formatHex(b);
+    }
+
+    /**
+     * True when a login's code may take the held seat: no code was kept for the seat (seated before 0.20.8), or the
+     * codes are equal, compared in constant time.
+     */
+    public static boolean codeMatches(final String expected, final String given) {
+        if (expected == null) {
+            return true;
+        }
+        return given != null && java.security.MessageDigest.isEqual(
+                expected.getBytes(java.nio.charset.StandardCharsets.UTF_8), given.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    /**
+     * This table's build stamp (commander-agents 0.24.0): a login from any other build, or with none, is turned away,
+     * because the app's Forge patches change what goes over the network. Null or empty checks nothing, as Forge alone.
+     */
+    public static volatile String hostBuild;
+    /**
+     * How a build refusal reads (commander-agents 0.24.0): START, the host's build, FRIEND, the friend's build named
+     * (or NO_BUILD), END. "The host is on build H; you are on build C. Join with that same build."
+     */
+    public static final String BUILD_REFUSAL_START = "The host is on build ";
+    public static final String BUILD_REFUSAL_FRIEND = "; you are on ";
+    public static final String BUILD_REFUSAL_END = ". Join with that same build.";
+    /** A login build named in words: "build C", or this when the login sent none. */
+    public static final String NO_BUILD = "no build";
+
+    /** The build stamp in a login's version text, after the marker; null when there is none (commander-agents 0.24.0). */
+    public static String buildIn(final String versionText) {
+        if (versionText == null) {
+            return null;
+        }
+        final int at = versionText.indexOf(forge.gamemodes.net.client.GameClientHandler.BUILD_MARKER);
+        if (at < 0) {
+            return null;
+        }
+        final String build = versionText.substring(at + forge.gamemodes.net.client.GameClientHandler.BUILD_MARKER.length()).trim();
+        return build.isEmpty() ? null : build;
+    }
+
+    /** The Forge version in a login's version text, without the build stamp (commander-agents 0.24.0). */
+    static String forgeVersionIn(final String versionText) {
+        if (versionText == null) {
+            return null;
+        }
+        final int at = versionText.indexOf(forge.gamemodes.net.client.GameClientHandler.BUILD_MARKER);
+        return at < 0 ? versionText : versionText.substring(0, at);
+    }
+
+    /** A login's build in words: "build C", or "no build" when it sent none (commander-agents 0.24.0). */
+    static String buildNamed(final String loginBuild) {
+        return loginBuild == null || loginBuild.isEmpty() ? NO_BUILD : "build " + loginBuild;
+    }
+
+    /**
+     * What a computer on another build is told before it is turned away, naming both builds (commander-agents
+     * 0.24.0). The login's build is given already made safe for display.
+     */
+    public static String buildRefusal(final String hostBuild, final String loginBuild) {
+        return BUILD_REFUSAL_START + hostBuild + BUILD_REFUSAL_FRIEND + buildNamed(loginBuild) + BUILD_REFUSAL_END;
+    }
+
+    /** The lobby line the host sees when a computer on another build is turned away (commander-agents 0.24.0). */
+    public static String turnedAwayLine(final String username, final String loginBuild, final String hostBuild) {
+        return username + " was turned away: " + buildNamed(loginBuild) + "; this table is on build " + hostBuild + ".";
+    }
+
+    /** A pending request for a held seat: the connection that asked, kept open while the host decides. */
+    private record PendingLetIn(long id, Channel channel, RemoteClient client, LoginEvent login, Hold hold) { }
+
+    /** Told the name and request number of a request that went away before the host answered, so its prompt closes. */
+    public static volatile java.util.function.BiConsumer<String, Long> onSeatRequestGone;
+
+    /**
+     * Forgets the request waiting for this name's seat, refuses its connection and closes its prompt
+     * (commander-agents 0.22.7, Codex review): once the seat is taken back with its code, or given up, an old request
+     * must not be able to take it.
+     */
+    private void dropPending(final String username) {
+        final PendingLetIn stale = username == null ? null : pendingLetIn.remove(username);
+        if (stale == null) {
+            return;
+        }
+        if (stale.channel() != null) {
+            stale.channel().eventLoop().execute(() -> refuse(stale));
+        }
+        final java.util.function.BiConsumer<String, Long> gone = onSeatRequestGone;
+        if (gone != null) {
+            gone.accept(username, stale.id());
+        }
+    }
+
+    /**
+     * Gives a held seat back on the given connection (commander-agents 0.20.9, moved here from the login): the game
+     * goes on with this connection in place of the dropped one. With renewCode, a new seat code is sent first.
+     */
+    private void reclaimSeat(final Channel channel, final String username, final RemoteClient disconnected,
+                             final boolean renewCode) {
+        // Cancel timeout timer
+        final Timer timer = reconnectTimers.remove(username);
+        if (timer != null) {
+            timer.cancel();
+        }
+
+        // Remove the temporary client entry for the new channel
+        clients.remove(channel);
+
+        // Swap channel on the original RemoteClient
+        disconnected.swapChannel(channel);
+
+        // Re-register under the new channel
+        clients.put(channel, disconnected);
+        netLog.info("[Reconnect] Channel swapped for {} (slot {})", username, disconnected.getIndex());
+
+        if (renewCode) {
+            // Let back in from another computer: the old computer's code no longer takes the seat. Sent
+            // before the game, so a reconnect straight after still has the right code.
+            issueSeatCode(username, disconnected);
+        }
+        if (!isMatchActive() || disconnected.getGui() == null) {
+            // The match ended while this reclaim was on its way (commander-agents 0.20.10, Codex review: a draw's
+            // clean up): there is no game to resend, so the client is told so first, then given its lobby seat.
+            broadcastTo(new forge.gamemodes.net.client.FGameClient.NoMatchEvent(), disconnected);
+            broadcastTo(new LobbyUpdateEvent(localLobby.getData()), disconnected);
+            netLog.info("[Reconnect] {} came back as the match ended; sent to the lobby", username);
+            return;
+        }
+        // The seat, to this client only (commander-agents 0.20.9, Codex review): a computer taking the seat fresh
+        // knows it is seated only from a lobby update; one reconnecting with the game on screen ignores it.
+        broadcastTo(new LobbyUpdateEvent(localLobby.getData()), disconnected);
+        // Resume and resync
+        resumeAndResync(disconnected);
+
+        // Draft-side resync: re-send the current pack and clear grace state.
+        // The draft host broadcasts its own reconnect message, so suppress
+        // the generic one below to avoid double-firing.
+        final boolean draftInProgress = localLobby != null
+                && localLobby.getCurrentEvent() != null
+                && localLobby.getCurrentEvent().getPhase() == EventPhase.DRAFTING;
+        if (draftInProgress) {
+            final int seat = localLobby.findSeatForLobbySlot(disconnected.getIndex());
+            final BoosterDraftHost host = localLobby.getDraftHost();
+            if (seat >= 0 && host != null) {
+                host.onSeatReconnected(seat);
+            }
+        } else {
+            broadcast(new MessageEvent(String.format("%s has reconnected.", username)));
+        }
+        netLog.info("[Reconnect] Player reconnected: {}", username);
+    }
+
+    /**
+     * The host lets back in the computer waiting for the named player's held seat (commander-agents 0.20.9): that very
+     * connection takes the seat and gets a new code. Nothing happens when it has gone or the seat is no longer held.
+     */
+    public void letBackIn(final String username, final long requestId) {
+        final PendingLetIn pending = username == null ? null : pendingLetIn.get(username);
+        // Only the request the host was shown (0.22.7): a newer one under the same name waits for its own answer.
+        if (pending == null || pending.id() != requestId || !pendingLetIn.remove(username, pending)) {
+            netLog.info("[Reconnect] A let back in for {} no longer matches a waiting request", username);
+            return;
+        }
+        pending.channel().eventLoop().execute(() -> {
+            final Runnable hook = beforeLetInClaim;
+            if (hook != null) {
+                hook.run();
+            }
+            final Hold hold = pending.hold();
+            final RemoteClient held = hold == null ? null : hold.client();
+            // The very hold the host was asked about (0.22.11): a seat taken back and held again is a new entry.
+            if (!pending.channel().isActive() || hold == null || !holds.remove(username, hold)) {
+                netLog.info("[Reconnect] {} can no longer be let back in", username);
+                refuse(pending);
+                return;
+            }
+            disconnectedClients.remove(username, held);
+            netLog.info("[Reconnect] Host let {} back in", username);
+            if (isMatchActive()) {
+                reclaimSeat(pending.channel(), username, held, true);
+            } else {
+                // The game ended while the host was asked (commander-agents 0.20.10): their own lobby seat.
+                clients.put(pending.channel(), pending.client());
+                returnToLobbySeat(pending.client(), username, held, pending.login());
+            }
+        });
+    }
+
+    /** The host said not now: the waiting computer is told, and its connection closes. */
+    public void notNow(final String username, final long requestId) {
+        final PendingLetIn pending = username == null ? null : pendingLetIn.get(username);
+        if (pending != null && pending.id() == requestId && pendingLetIn.remove(username, pending)) {
+            pending.channel().eventLoop().execute(() -> refuse(pending));
+        }
+    }
+
+    /**
+     * A player whose seat was held through a game that has since ended takes that same lobby seat again
+     * (commander-agents 0.20.10, Codex review: 0.20.9 opened the seat for the next login with the name, code or not,
+     * and the first open seat could be another row). Falls back to any open seat if the host changed that one.
+     */
+    private void returnToLobbySeat(final RemoteClient client, final String username, final RemoteClient held,
+                                   final LoginEvent event) {
+        final Timer stale = reconnectTimers.remove(username);
+        if (stale != null) {
+            stale.cancel();
+        }
+        final LobbySlot slot = localLobby.getSlot(held.getIndex());
+        final int index = slot != null && slot.getType() == LobbySlotType.REMOTE && username.equalsIgnoreCase(slot.getName())
+                ? held.getIndex()
+                : localLobby.connectPlayer(username, event.getAvatarIndex(), event.getSleeveIndex());
+        if (index < 0) {
+            refuse(new PendingLetIn(-1, null, client, event, null));
+            return;
+        }
+        netLog.info("[Reconnect] {} held a seat from a game that has ended; back in lobby seat {}", username, index);
+        admitToLobby(client, username, index, event);
+    }
+
+    /** The end of every lobby login: the seat, a new seat code, the notices, and the lobby to everyone. */
+    private void admitToLobby(final RemoteClient client, final String username, final int index, final LoginEvent event) {
+        client.setIndex(index);
+        client.setLibgdx(event.isLibgdx());
+        if (index > 0) {
+            issueSeatCode(username, client);
+            broadcast(new MessageEvent(String.format("%s joined the lobby.", username)));
+            broadcastTo(new MessageEvent(formatAfkTimeoutMessage()),
+                    Collections.singleton(client));
+        }
+        // Warn if client version differs from host
+        // The Forge version only: the build stamp after it was checked at login (commander-agents 0.24.0).
+        final String clientVersion = forgeVersionIn(event.getVersion());
+        final String hostVersion = BuildInfo.getVersionString();
+        if (clientVersion == null) {
+            broadcast(MessageEvent.warning(String.format(
+                "Warning: Could not determine %s's Forge version. "
+                + "Please use the same version as the host to avoid network compatibility issues.",
+                username)));
+        } else if (!clientVersion.equals(hostVersion)) {
+            broadcast(MessageEvent.warning(String.format(
+                "Warning: %s is using Forge version %s (host: %s). "
+                + "Please use the same version as the host to avoid network compatibility issues.",
+                username, clientVersion, hostVersion)));
+        }
+        // Passed on without its seat code (commander-agents 0.20.8): the code is for the host only.
+        broadcast(new LoginEvent(event.getUsername(), event.getAvatarIndex(), event.getSleeveIndex(),
+                event.getVersion(), event.isLibgdx()));
+        if (!isMatchActive()) {
+            // Tells a player who dropped during a game that it has ended (commander-agents 0.20.3).
+            broadcastTo(new forge.gamemodes.net.client.FGameClient.NoMatchEvent(),
+                    Collections.singleton(client));
+        }
+        updateLobbyState();
+    }
+
+    private void refuse(final PendingLetIn pending) {
+        broadcastTo(new forge.gamemodes.net.client.FGameClient.SeatHeldEvent(false), pending.client());
+        if (pending.channel() != null) {
+            pending.channel().close();
+        }
+    }
+
+    /** Gives the client a new code for its seat and sends it to that client only. */
+    private void issueSeatCode(final String username, final RemoteClient client) {
+        final String code = newSeatCode();
+        seatCodes.put(username, code);
+        // Its own event type, never a chat line: events are printed in logs, and this one prints without the code.
+        broadcastTo(new forge.gamemodes.net.client.FGameClient.SeatCodeEvent(code), Collections.singleton(client));
+    }
     private final Map<String, Timer> reconnectTimers = new ConcurrentHashMap<>();
 
     // Abuse limits. Read per call rather than into constants so a test can vary
@@ -325,6 +633,9 @@ public final class FServerManager implements IHasForgeLog, HostingServer.Server 
             timer.cancel();
         }
         reconnectTimers.clear();
+        seatCodes.clear();
+        pendingLetIn.clear();
+        holds.clear();
         disconnectedClients.clear();
         clients.clear();
         afkSlots.clear();
@@ -868,7 +1179,16 @@ public final class FServerManager implements IHasForgeLog, HostingServer.Server 
         final String target = resolveDisconnectedTarget(command, "/skipreconnect");
         if (target == null) { return true; }
         netLog.info("[Reconnect] Host used /skipreconnect for {}", target);
-        final RemoteClient client = disconnectedClients.remove(target);
+        // Only the caller that removes the hold may change the seat (0.22.13, Codex review): a reconnect at the same
+        // moment that won the hold keeps it.
+        final Hold hold = holds.remove(target);
+        if (hold == null) {
+            netLog.info("[Reconnect] {} was taken back before /skipreconnect", target);
+            return true;
+        }
+        disconnectedClients.remove(target, hold.client());
+        final RemoteClient client = hold.client();
+        dropPending(target);
         final Timer timer = reconnectTimers.remove(target);
         if (timer != null) { timer.cancel(); }
         if (isMatchActive()) {
@@ -883,8 +1203,29 @@ public final class FServerManager implements IHasForgeLog, HostingServer.Server 
         final String target = resolveDisconnectedTarget(command, "/skiptimeout");
         if (target == null) { return true; }
         netLog.info("[Reconnect] Host used /skiptimeout for {}", target);
-        final Timer timer = reconnectTimers.remove(target);
-        if (timer != null) { timer.cancel(); }
+        // Marked on the hold itself before anything is announced (commander-agents 0.22.15, Codex review): a timer that
+        // registers or fires after this sees the mark in the same step as its own claim, and stands down.
+        // The timer is cancelled in the same step (0.22.16, Codex review): a timer is registered only inside a compute on
+        // this entry, so the one found here is the marked hold's own, never a later hold's after a reconnect and a drop.
+        // The hold as the command found it (0.22.17, Codex review): a reconnect and a second drop before the mark make a
+        // new hold, which keeps its own timeout.
+        final Hold seen = holds.get(target);
+        final boolean[] marked = {false};
+        holds.computeIfPresent(target, (name, now) -> {
+            if (now != seen) {
+                return now;
+            }
+            now.forever().set(true);
+            marked[0] = true;
+            final Timer timer = reconnectTimers.remove(target);
+            if (timer != null) { timer.cancel(); }
+            return now;
+        });
+        if (!marked[0]) {
+            netLog.info("[Reconnect] {} was no longer held at /skiptimeout", target);
+            broadcast(new MessageEvent(String.format("%s is no longer waiting to reconnect.", target)));
+            return true;
+        }
         broadcast(new MessageEvent(
             String.format("Timeout disabled for %s. Waiting indefinitely for reconnect.", target)));
         return true;
@@ -978,9 +1319,25 @@ public final class FServerManager implements IHasForgeLog, HostingServer.Server 
         netGui.releaseHeldDialogs(false);
     }
 
-    private void handleReconnectTimeout(final String username) {
+    private void handleReconnectTimeout(final String username, final Hold hold) {
+        // This timer's own hold only (0.22.13, Codex review): a seat taken back, or held again, is not this timer's. Nor
+        // one the host chose to wait for ever on (0.22.15): checked and removed in one step, against /skiptimeout.
+        final boolean[] mine = {false};
+        holds.computeIfPresent(username, (name, now) -> {
+            if (now == hold && !now.forever().get()) {
+                mine[0] = true;
+                return null;
+            }
+            return now;
+        });
+        if (!mine[0]) {
+            netLog.info("[Reconnect] Timer for {} stood down: the seat was taken back or the host waits for ever", username);
+            return;
+        }
         reconnectTimers.remove(username);
-        final RemoteClient client = disconnectedClients.remove(username);
+        disconnectedClients.remove(username, hold.client());
+        final RemoteClient client = hold.client();
+        dropPending(username);
         if (client == null) { return; }
 
         // If match already ended, just clean up
@@ -1040,7 +1397,11 @@ public final class FServerManager implements IHasForgeLog, HostingServer.Server 
                     // the listener's reply (if any) goes back to that player only.
                     final RemoteClient from = clients.get(ctx.channel());
                     final java.util.function.BiFunction<String, String, String> listener = flagListener;
-                    if (from != null && listener != null) {
+                    // Only a seated player, with a bounded flag (commander-agents 0.22.7, Codex review): an unseated
+                    // connection could write into the host's review. A seated friend's flag still counts after the
+                    // game ends: flags are resent until the host confirms them, so one made late arrives then.
+                    if (from != null && from.hasValidSlot() && listener != null
+                            && raw.length() <= FLAG_COMMAND.length() + FLAG_MAX_LENGTH) {
                         final String reply = listener.apply(from.getUsername(), raw.substring(FLAG_COMMAND.length()));
                         if (reply != null) {
                             broadcastTo(new MessageEvent(reply), Collections.singleton(from));
@@ -1113,6 +1474,13 @@ public final class FServerManager implements IHasForgeLog, HostingServer.Server 
         public void channelRead(final ChannelHandlerContext ctx, final Object msg) throws Exception {
             final RemoteClient client = clients.get(ctx.channel());
             if (msg instanceof LoginEvent event) {
+                // One login per connection (commander-agents 0.22.7, Codex review): a second one, or one from a
+                // connection already waiting for the host, is ignored before anything changes, so it cannot rename
+                // a seated connection or strand a seat.
+                if (client == null || client.getUsername() != null) {
+                    netLog.info("Ignoring a repeated login from {}", ctx.channel().remoteAddress());
+                    return;
+                }
                 // Sanitise once, here, and use the result everywhere. The name
                 // is echoed into chat and into log lines, so a newline in it
                 // forges log records and fake system messages. It is also the
@@ -1122,44 +1490,65 @@ public final class FServerManager implements IHasForgeLog, HostingServer.Server 
                 final String username = LogSafe.forDisplay(event.getUsername(), maxNameLength());
                 client.setUsername(username);
 
-                // Check if this is a reconnecting player
-                final RemoteClient disconnected = disconnectedClients.remove(username);
-                if (disconnected != null) {
-                    // Cancel timeout timer
-                    final Timer timer = reconnectTimers.remove(username);
-                    if (timer != null) {
-                        timer.cancel();
+                // The same build or none (commander-agents 0.24.0): a computer on another build is told both builds
+                // and refused before any seat, held or open, is looked at. The host sees one lobby line saying so.
+                final String tableBuild = hostBuild;
+                final String loginBuild = buildIn(event.getVersion());
+                if (tableBuild != null && !tableBuild.isEmpty() && !tableBuild.equals(loginBuild)) {
+                    final String shownBuild = loginBuild == null ? null : LogSafe.forDisplay(loginBuild, 80);
+                    netLog.info("Refusing login for {}: build {} (host: {})", username,
+                            shownBuild == null ? "none" : shownBuild, tableBuild);
+                    broadcastTo(new MessageEvent(buildRefusal(tableBuild, shownBuild)), client);
+                    if (lobbyListener != null) {
+                        lobbyListener.message(null, turnedAwayLine(username, shownBuild, tableBuild),
+                                ChatMessage.MessageType.SYSTEM);
                     }
+                    refuse(new PendingLetIn(-1, ctx.channel(), client, event, null));
+                    return;
+                }
 
-                    // Remove the temporary client entry for the new channel
+                // Check if this is a reconnecting player. The hold stays in place until a claim is proven
+                // (commander-agents 0.20.10, Codex review), so a reconnect at the same moment never finds it missing.
+                final Hold hold = holds.get(username);
+                final RemoteClient held = hold == null ? null : hold.client();
+                if (held != null && !codeMatches(seatCodes.get(username), event.getSeatCode())) {
+                    // The hidden seat code (0.20.8): without it the held seat is not given back, during a game or
+                    // after it. This connection waits while the host is asked, and only it can be let in (0.20.9).
                     clients.remove(ctx.channel());
-
-                    // Swap channel on the original RemoteClient
-                    disconnected.swapChannel(ctx.channel());
-
-                    // Re-register under the new channel
-                    clients.put(ctx.channel(), disconnected);
-                    netLog.info("[Reconnect] Channel swapped for {} (slot {})", username, disconnected.getIndex());
-
-                    // Resume and resync
-                    resumeAndResync(disconnected);
-
-                    // Draft-side resync: re-send the current pack and clear grace state.
-                    // The draft host broadcasts its own reconnect message, so suppress
-                    // the generic one below to avoid double-firing.
-                    final boolean draftInProgress = localLobby != null
-                            && localLobby.getCurrentEvent() != null
-                            && localLobby.getCurrentEvent().getPhase() == EventPhase.DRAFTING;
-                    if (draftInProgress) {
-                        final int seat = localLobby.findSeatForLobbySlot(disconnected.getIndex());
-                        final BoosterDraftHost host = localLobby.getDraftHost();
-                        if (seat >= 0 && host != null) {
-                            host.onSeatReconnected(seat);
-                        }
-                    } else {
-                        broadcast(new MessageEvent(String.format("%s has reconnected.", username)));
+                    final PendingLetIn request = new PendingLetIn(LET_IN_REQUESTS.incrementAndGet(), ctx.channel(), client, event,
+                            hold);
+                    if (pendingLetIn.putIfAbsent(username, request) != null) {
+                        netLog.info("[Reconnect] {} is already waiting for the host; another request refused", username);
+                        refuse(request);
+                        return;
                     }
-                    netLog.info("[Reconnect] Player reconnected: {}", username);
+                    // A request whose computer leaves before the host answers is dropped, and its prompt closed
+                    // (0.20.10, Codex review), so the next attempt is not refused as a second one.
+                    ctx.channel().closeFuture().addListener(f -> {
+                        if (pendingLetIn.remove(username, request)) {
+                            final java.util.function.BiConsumer<String, Long> gone = onSeatRequestGone;
+                            if (gone != null) {
+                                gone.accept(username, request.id());
+                            }
+                        }
+                    });
+                    netLog.info("[Reconnect] {} asked for a held seat without its code; asking the host", username);
+                    broadcastTo(new forge.gamemodes.net.client.FGameClient.SeatHeldEvent(true), client);
+                    final java.util.function.BiConsumer<String, Long> asked = onSeatHeld;
+                    if (asked != null) {
+                        asked.accept(username, request.id());
+                    }
+                    return;
+                }
+                if (hold != null && holds.remove(username, hold)) {
+                    disconnectedClients.remove(username, held);
+                    // Taken back with its code: a request still waiting for this seat goes (0.22.7, Codex review).
+                    dropPending(username);
+                    if (isMatchActive()) {
+                        reclaimSeat(ctx.channel(), username, held, false);
+                    } else {
+                        returnToLobbySeat(client, username, held, event);
+                    }
                 } else if (isMatchActive()) {
                     // Match is in progress and this user isn't on the disconnected list —
                     // either their reconnect window expired, or they were never in this match.
@@ -1184,29 +1573,7 @@ public final class FServerManager implements IHasForgeLog, HostingServer.Server 
                     if (index == -1) {
                         ctx.close();
                     } else {
-                        client.setIndex(index);
-                        client.setLibgdx(event.isLibgdx());
-                        if (index > 0) {
-                            broadcast(new MessageEvent(String.format("%s joined the lobby.", username)));
-                            broadcastTo(new MessageEvent(formatAfkTimeoutMessage()),
-                                    Collections.singleton(client));
-                        }
-                        // Warn if client version differs from host
-                        final String clientVersion = event.getVersion();
-                        final String hostVersion = BuildInfo.getVersionString();
-                        if (clientVersion == null) {
-                            broadcast(MessageEvent.warning(String.format(
-                                "Warning: Could not determine %s's Forge version. "
-                                + "Please use the same version as the host to avoid network compatibility issues.",
-                                username)));
-                        } else if (!clientVersion.equals(hostVersion)) {
-                            broadcast(MessageEvent.warning(String.format(
-                                "Warning: %s is using Forge version %s (host: %s). "
-                                + "Please use the same version as the host to avoid network compatibility issues.",
-                                username, clientVersion, hostVersion)));
-                        }
-                        broadcast(event);
-                        updateLobbyState();
+                        admitToLobby(client, username, index, event);
                     }
                 }
             } else if (msg instanceof UpdateLobbyPlayerEvent event) {
@@ -1331,6 +1698,8 @@ public final class FServerManager implements IHasForgeLog, HostingServer.Server 
             if (isMatchActive() && client.hasValidSlot()) {
                 // Match is active — pause, store for reconnect, run 5-minute reclaim timer.
                 pauseRemoteClientGuiGame(client);
+                final Hold hold = new Hold(client, HOLDS.incrementAndGet());
+                holds.put(username, hold);
                 disconnectedClients.put(username, client);
                 final java.util.function.Consumer<String> dropListener = disconnectListener;
                 if (dropListener != null) {
@@ -1354,14 +1723,50 @@ public final class FServerManager implements IHasForgeLog, HostingServer.Server 
                 // Start periodic countdown timer (ticks every 30s)
                 final int[] remaining = {timeoutSeconds};
                 final Timer timer = new Timer("reconnect-timeout-" + username, true);
-                reconnectTimers.put(username, timer);
+                // Registered only while its own hold is still the current one, checked in the same step as any claim
+                // on this seat (commander-agents 0.22.14, Codex review): if the seat was taken back and held again in
+                // the meantime, this older timer is cancelled instead of overwriting the newer hold's timer.
+                final boolean[] current = {false};
+                final boolean[] waitsForEver = {false};
+                final Runnable beforeTimer = beforeReconnectTimer;
+                if (beforeTimer != null) {
+                    beforeTimer.run();
+                }
+                holds.computeIfPresent(username, (name, now) -> {
+                    if (now != hold) {
+                        return now;
+                    }
+                    // Not when the host already chose to wait for ever (0.22.15, Codex review).
+                    if (now.forever().get()) {
+                        waitsForEver[0] = true;
+                        return now;
+                    }
+                    final Timer older = reconnectTimers.put(username, timer);
+                    if (older != null) {
+                        older.cancel();
+                    }
+                    current[0] = true;
+                    return now;
+                });
+                if (!current[0]) {
+                    timer.cancel();
+                    if (waitsForEver[0]) {
+                        broadcast(MessageEvent.warning(
+                            String.format("%s disconnected. Waiting for them to reconnect, with no time limit.", username)));
+                        netLog.info("[Disconnect] Player disconnected mid-game: {} (slot {}). The host chose no time limit.", username, playerIndex);
+                    } else {
+                        netLog.info("[Reconnect] {} was taken back before its timer started", username);
+                    }
+                    super.channelInactive(ctx);
+                    return;
+                }
                 timer.scheduleAtFixedRate(new TimerTask() {
                     @Override
                     public void run() {
                         remaining[0] -= 30;
                         if (remaining[0] <= 0) {
                             cancel();
-                            handleReconnectTimeout(username);
+                            handleReconnectTimeout(username, hold);
                         } else {
                             broadcast(new MessageEvent(
                                 String.format("%s: %s remaining to reconnect.", username, formatTime(remaining[0]))));
@@ -1382,6 +1787,7 @@ public final class FServerManager implements IHasForgeLog, HostingServer.Server 
                 if (seat >= 0 && host != null) {
                     host.onSeatDisconnected(seat);
                 }
+                holds.put(username, new Hold(client, HOLDS.incrementAndGet()));
                 disconnectedClients.put(username, client);
                 netLog.info("[Disconnect] Draft client disconnected: {} (slot {}). Grace started.", username, playerIndex);
             } else if (client.hasValidSlot()) {
