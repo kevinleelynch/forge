@@ -311,6 +311,20 @@ public final class DragCell extends JPanel implements ILocalRepaint {
         docSelected = null;
         pnlBody.removeAll();
 
+        // commander-agents tab-highlight.patch: the new selection is drawn now, before the tab's content loads (a deck
+        // list on Decks takes seconds), instead of after it.
+        for (final IVDoc<? extends ICDoc> doc : allDocs) {
+            doc.getTabLabel().setSelected(doc.equals(doc0));
+        }
+        for (final IVDoc<? extends ICDoc> doc : allDocs) {
+            final DragTab tab = doc.getTabLabel();
+            if (tab.isShowing() && tab.getParent() instanceof javax.swing.JComponent) {
+                final javax.swing.JComponent row = (javax.swing.JComponent) tab.getParent();
+                row.paintImmediately(0, 0, row.getWidth(), row.getHeight());
+                break;
+            }
+        }
+
         // Priorities are used to "remember" tab selection history.
         for (final IVDoc<? extends ICDoc> doc : allDocs) {
             if (doc.equals(doc0)) {
