@@ -372,12 +372,22 @@ public final class SLayoutIO {
         return "";
     }
 
-    public static void loadLayout(final File f) {
+    /**
+     * When set, gives the layout file a game screen opens with, ahead of the saved one, so another program can lay
+     * the screen out before it is first drawn. A null result keeps Forge's own.
+     */
+    public static volatile java.util.function.Supplier<File> matchLayoutOverride;
+
+    public static void loadLayout(File f) {
         final FView view = FView.SINGLETON_INSTANCE;
         String defaultLayoutSerial = "";
         String userLayoutSerial = "";
         boolean resetLayout = false;
         FScreen screen = Singletons.getControl().getCurrentScreen();
+        final java.util.function.Supplier<File> override = matchLayoutOverride;
+        if (f == null && override != null && screen != null && screen.isMatchScreen()) {
+            f = override.get();
+        }
         FAbsolutePositioner.SINGLETON_INSTANCE.hideAll();
         view.getPnlInsets().removeAll();
         view.getPnlInsets().setLayout(new BorderLayout());

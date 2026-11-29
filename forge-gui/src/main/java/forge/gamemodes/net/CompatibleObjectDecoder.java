@@ -1,6 +1,7 @@
 package forge.gamemodes.net;
 
 import com.google.common.io.ByteStreams;
+import forge.gamemodes.net.event.HeartbeatEvent;
 import forge.trackable.Tracker;
 import forge.util.IHasForgeLog;
 import io.netty.buffer.ByteBuf;
@@ -90,6 +91,9 @@ public class CompatibleObjectDecoder extends LengthFieldBasedFrameDecoder implem
                 || frameSize > CompatibleObjectEncoder.LARGE_MESSAGE_LOG_THRESHOLD_BYTES) {
             netLog.info("Decoded {} in {} ms ({} bytes compressed)",
                     result != null ? result.getClass().getSimpleName() : "null", elapsed, frameSize);
+        }
+        if (!(result instanceof HeartbeatEvent)) {
+            netLog.debug("[Traffic] in {} {} bytes", CompatibleObjectEncoder.describe(result), frameSize);
         }
 
         return result;

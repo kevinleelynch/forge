@@ -77,7 +77,12 @@ public final class FServerManager implements IHasForgeLog, HostingServer.Server 
 
     private static final int OUTBOUND_BUFFER_LOW_WATER = 64 * 1024;
     private static final int OUTBOUND_BUFFER_HIGH_WATER = 1024 * 1024;
-    private static final int RECONNECT_TIMEOUT_SECONDS = 300;
+    private static final int DEFAULT_RECONNECT_TIMEOUT_SECONDS = 300;
+
+    /** Seconds a dropped player's seat is held; 0 holds it with no time limit. Read each time, so it can be set late. */
+    private static int reconnectTimeoutSeconds() {
+        return Integer.getInteger("forge.net.reconnectTimeout", DEFAULT_RECONNECT_TIMEOUT_SECONDS);
+    }
 
     private static FServerManager instance = null;
     private final Map<Channel, RemoteClient> clients = new ConcurrentHashMap<>();
@@ -969,6 +974,8 @@ public final class FServerManager implements IHasForgeLog, HostingServer.Server 
             pch.getInputQueue().updateObservers();
             netLog.info("[Reconnect] Replayed current prompt for slot {}", slotIndex);
         }
+        // The player has the game again: a question held for them is asked again now.
+        netGui.releaseHeldDialogs(false);
     }
 
     private void handleReconnectTimeout(final String username) {
@@ -1009,6 +1016,8 @@ public final class FServerManager implements IHasForgeLog, HostingServer.Server 
         p.getRegisteredPlayer().setPlayer(aiLobbyPlayer);
         netLog.info("[Reconnect] Converted slot {} ({}) to AI controller", slotIndex, p.getName());
 
+        // A question held for the player is answered with nothing, as before holding existed
+        ((RemoteClientGuiGame) pch.getGui()).releaseHeldDialogs(true);
         // Clear InputQueue to unblock the game thread (waiting on cdlDone)
         pch.getInputQueue().clearInputs();
         netLog.info("[Reconnect] Cleared input queue for slot {}", slotIndex);
@@ -1019,11 +1028,26 @@ public final class FServerManager implements IHasForgeLog, HostingServer.Server 
         @Override
         public final void channelRead(final ChannelHandlerContext ctx, final Object msg) throws Exception {
             if (msg instanceof HeartbeatEvent) {
+                final RemoteClient from = clients.get(ctx.channel());
+                netLog.debug("[Heartbeat] received from {}, sent back", from != null ? from.getUsername() : ctx.channel().remoteAddress());
                 ctx.writeAndFlush(new HeartbeatEvent());
                 return;
             }
             if (msg instanceof MessageEvent) {
                 final String raw = ((MessageEvent) msg).getMessage();
+                if (raw != null && raw.startsWith(FLAG_COMMAND)) {
+                    // A player's review flag: it goes to the host's listener only, never into chat, and
+                    // the listener's reply (if any) goes back to that player only.
+                    final RemoteClient from = clients.get(ctx.channel());
+                    final java.util.function.BiFunction<String, String, String> listener = flagListener;
+                    if (from != null && listener != null) {
+                        final String reply = listener.apply(from.getUsername(), raw.substring(FLAG_COMMAND.length()));
+                        if (reply != null) {
+                            broadcastTo(new MessageEvent(reply), Collections.singleton(from));
+                        }
+                    }
+                    return;
+                }
                 if (raw != null && raw.startsWith("/")) {
                     return; // Suppress slash commands from remote clients
                 }
@@ -1145,6 +1169,14 @@ public final class FServerManager implements IHasForgeLog, HostingServer.Server 
                         broadcastTo(new SeatLostEvent(), client);
                     }
                     ctx.close();
+                } else if (nameTakenByAnother(client, username)) {
+                    // A seated player's name is how a dropped player gets their seat back, so two people
+                    // sharing one would let either take the other's seat.
+                    netLog.info("Refusing login for {}: the name is already taken at this table", username);
+                    broadcastTo(MessageEvent.warning(String.format(
+                        "The name %s is already taken at this table. Choose another name.", username)),
+                        Collections.singleton(client));
+                    ctx.close();
                 } else {
                     // Normal login flow
                     final int index = localLobby.connectPlayer(username, event.getAvatarIndex(), event.getSleeveIndex());
@@ -1193,7 +1225,15 @@ public final class FServerManager implements IHasForgeLog, HostingServer.Server 
                 // Clean the name before it reaches the slot, not just before it
                 // reaches our own record of the client: the slot name is what
                 // every peer renders and what broadcastReadyState echoes.
-                final String newName = LogSafe.forDisplay(event.getName(), maxNameLength());
+                String newName = LogSafe.forDisplay(event.getName(), maxNameLength());
+                if (newName != null && Boolean.getBoolean("forge.net.lockNames") && !newName.equals(client.getUsername())) {
+                    // The name a player joined with is how they get their seat back after a drop, so it stays.
+                    netLog.info("Refusing rename of {} to {}: names are fixed", client.getUsername(), newName);
+                    broadcastTo(MessageEvent.warning(String.format(
+                        "Your name cannot be changed here; it is how you get your seat back after a drop. "
+                        + "To use another name, leave and join again with it.")), Collections.singleton(client));
+                    newName = null;
+                }
                 event.setName(newName);
                 localLobby.applyToSlot(client.getIndex(), event);
                 if (newName != null) {
@@ -1217,6 +1257,32 @@ public final class FServerManager implements IHasForgeLog, HostingServer.Server 
             // to avoid duplicate display on host's chat
             super.channelRead(ctx, msg);
         }
+    }
+
+    private volatile java.util.function.Consumer<String> disconnectListener;
+
+    /** Told the user name of each seated player whose connection drops during a match. */
+    public void setDisconnectListener(final java.util.function.Consumer<String> listener) {
+        this.disconnectListener = listener;
+    }
+
+    /** A chat line starting with this carries a player's review flag. */
+    public static final String FLAG_COMMAND = "/flag ";
+    private volatile java.util.function.BiFunction<String, String, String> flagListener;
+
+    /** Gets each player's flag (their name, the text after FLAG_COMMAND) and returns a reply for that player, or null. */
+    public void setFlagListener(final java.util.function.BiFunction<String, String, String> listener) {
+        this.flagListener = listener;
+    }
+
+    /** True when another connected, seated player already has this name (names compare ignoring case). */
+    private boolean nameTakenByAnother(final RemoteClient self, final String username) {
+        for (final RemoteClient other : clients.values()) {
+            if (other != self && other.hasValidSlot() && username.equalsIgnoreCase(other.getUsername())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private class DeregisterClientHandler extends ChannelInboundHandlerAdapter {
@@ -1244,6 +1310,10 @@ public final class FServerManager implements IHasForgeLog, HostingServer.Server 
                 return;
             }
 
+            if (Boolean.getBoolean("forge.net.holdDialogs") && isMatchActive() && client.hasValidSlot()) {
+                // Pause first, so the open question waiting on this player is held for them, not answered with nothing.
+                pauseRemoteClientGuiGame(client);
+            }
             // Cancel any pending replies immediately to unblock game thread
             netLog.info("[Disconnect] Canceling pending replies for disconnected client");
             client.getReplyPool().cancelAll();
@@ -1261,9 +1331,27 @@ public final class FServerManager implements IHasForgeLog, HostingServer.Server 
                 // Match is active — pause, store for reconnect, run 5-minute reclaim timer.
                 pauseRemoteClientGuiGame(client);
                 disconnectedClients.put(username, client);
+                final java.util.function.Consumer<String> dropListener = disconnectListener;
+                if (dropListener != null) {
+                    try {
+                        dropListener.accept(username);
+                    } catch (RuntimeException e) {
+                        netLog.warn("[Disconnect] Drop listener failed: {}", e.toString());
+                    }
+                }
+
+                final int timeoutSeconds = reconnectTimeoutSeconds();
+                if (timeoutSeconds <= 0) {
+                    broadcast(MessageEvent.warning(
+                        String.format("%s disconnected. Waiting for them to reconnect, with no time limit.", username)));
+                    lobbyListener.message(null, "(Host can use /skipreconnect to replace disconnected player with AI.)", ChatMessage.MessageType.SYSTEM);
+                    netLog.info("[Disconnect] Player disconnected mid-game: {} (slot {}). Waiting for reconnect with no time limit.", username, playerIndex);
+                    super.channelInactive(ctx);
+                    return;
+                }
 
                 // Start periodic countdown timer (ticks every 30s)
-                final int[] remaining = {RECONNECT_TIMEOUT_SECONDS};
+                final int[] remaining = {timeoutSeconds};
                 final Timer timer = new Timer("reconnect-timeout-" + username, true);
                 reconnectTimers.put(username, timer);
                 timer.scheduleAtFixedRate(new TimerTask() {
@@ -1281,7 +1369,7 @@ public final class FServerManager implements IHasForgeLog, HostingServer.Server 
                 }, 30_000L, 30_000L);
 
                 broadcast(MessageEvent.warning(
-                    String.format("%s disconnected. Waiting %s for reconnect...", username, formatTime(RECONNECT_TIMEOUT_SECONDS))));
+                    String.format("%s disconnected. Waiting %s for reconnect...", username, formatTime(timeoutSeconds))));
                 lobbyListener.message(null, "(Host can use /skipreconnect to replace disconnected player with AI, or /skiptimeout to wait indefinitely.)", ChatMessage.MessageType.SYSTEM);
                 netLog.info("[Disconnect] Player disconnected mid-game: {} (slot {}). Waiting for reconnect.", username, playerIndex);
             } else if (draftInProgress && client.hasValidSlot()) {

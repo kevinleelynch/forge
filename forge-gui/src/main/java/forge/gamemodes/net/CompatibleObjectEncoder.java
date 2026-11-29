@@ -1,6 +1,7 @@
 package forge.gamemodes.net;
 
 import forge.gamemodes.net.event.GuiGameEvent;
+import forge.gamemodes.net.event.HeartbeatEvent;
 import forge.trackable.Tracker;
 import forge.util.IHasForgeLog;
 import io.netty.buffer.ByteBuf;
@@ -116,6 +117,20 @@ public class CompatibleObjectEncoder extends MessageToByteEncoder<Serializable> 
         if (msgSize > LARGE_MESSAGE_LOG_THRESHOLD_BYTES) {
             netLog.info("Encoded {} bytes (compressed) for {}", msgSize, msg.getClass().getSimpleName());
         }
+        if (!(msg instanceof HeartbeatEvent)) {
+            netLog.debug("[Traffic] out {} {} bytes", describe(msg), bytesSent);
+        }
+    }
+
+    /** The message's kind for the traffic lines: its class, and the protocol method for a GUI event. */
+    static String describe(final Object msg) {
+        if (msg == null) {
+            return "null";
+        }
+        if (msg instanceof GuiGameEvent event && event.getMethod() != null) {
+            return msg.getClass().getSimpleName() + " " + event.getMethod();
+        }
+        return msg.getClass().getSimpleName();
     }
 
     /**
