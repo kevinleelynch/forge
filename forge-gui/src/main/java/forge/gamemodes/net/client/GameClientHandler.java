@@ -74,7 +74,11 @@ final class GameClientHandler extends GameProtocolHandler<IGuiGame> implements I
             case setGameView:
                 if (args.length > 0 && args[0] instanceof GameView gameView) {
                     if (this.tracker == null) {
-                        this.tracker = new Tracker();
+                        // A reconnect brings a new connection, and with it this new handler, while the screen
+                        // still shows the game from before. Keep the screen's tracker, so the resent game and
+                        // every later update land on the objects the screen is built from.
+                        final GameView shown = gui.getGameView();
+                        this.tracker = shown != null && shown.getTracker() != null ? shown.getTracker() : new Tracker();
                         // Encoder uses the tracker to emit IdRef for client→server CardView args
                         // (presence check only — stale detection is server-only).
                         // Ephemerals absent from the tracker serialize as full objects in both directions.
@@ -125,8 +129,39 @@ final class GameClientHandler extends GameProtocolHandler<IGuiGame> implements I
                 // Replace tracker entries with incoming server CardViews so that
                 // IdRef resolution in handleGameEvents gets current state.
                 refreshTrackerCardViews(gv);
+                if (gv.getPlayers() instanceof TrackableCollection<PlayerView> players) {
+                    adoptKnownPlayers(players);
+                }
+            }
+            if (protocolMethod == ProtocolMethod.openView && args.length > 0 && args[0] instanceof TrackableCollection<?> mine) {
+                adoptKnownPlayers((TrackableCollection<PlayerView>) mine);
             }
             replicateProps(args);
+        }
+    }
+
+    /**
+     * Puts the tracker's own PlayerViews, which every update changes, in place of fresh copies with the same id
+     * (a game resent on reconnect), after giving them the copies' current state. The screen keys each
+     * battlefield on a PlayerView, so it must hold the same ones the updates change.
+     */
+    private void adoptKnownPlayers(final TrackableCollection<PlayerView> players) {
+        final java.util.List<PlayerView> known = new java.util.ArrayList<>();
+        boolean changed = false;
+        for (final PlayerView pv : players) {
+            final PlayerView existing = tracker.getObj(TrackableTypes.PlayerViewType, pv.getId());
+            if (existing != null && existing != pv) {
+                existing.copyChangedProps(pv);
+                known.add(existing);
+                changed = true;
+            } else {
+                known.add(pv);
+            }
+        }
+        if (changed) {
+            players.clear();
+            players.addAll(known);
+            netLog.info("[Reconnect] Kept the screen's {} players for the resent game", known.size());
         }
     }
 

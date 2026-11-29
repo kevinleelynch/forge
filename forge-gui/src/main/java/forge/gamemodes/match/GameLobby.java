@@ -11,6 +11,7 @@ import forge.deck.CardPool;
 import forge.deck.Deck;
 import forge.deck.DeckFormat;
 import forge.deck.DeckSection;
+import forge.game.GameRules;
 import forge.game.GameType;
 import forge.game.GameView;
 import forge.game.IHasGameType;
@@ -437,6 +438,11 @@ public abstract class GameLobby implements IHasGameType {
             }
         }
 
+        if (startHook != null) {
+            // Every seat is ready and has a deck; the hook builds the players and starts the match itself.
+            return startHook.start(this);
+        }
+
         final boolean checkLegality = FModel.getPreferences().getPrefBoolean(FPref.ENFORCE_DECK_LEGALITY);
         final List<String> legalityProblems = new ArrayList<>();
 
@@ -583,6 +589,40 @@ public abstract class GameLobby implements IHasGameType {
 
             onGameStarted();
         };
+    }
+
+    /** Builds a lobby's players itself once every seat is ready; returns the runnable that starts the match, or null. */
+    public interface StartHook {
+        Runnable start(GameLobby lobby);
+    }
+
+    private volatile StartHook startHook;
+
+    public void setStartHook(final StartHook hook) {
+        this.startHook = hook;
+    }
+
+    /**
+     * Starts a match whose players were built outside the lobby, keeping the lobby's bookkeeping (hosted match,
+     * controller per slot) exactly as for a match the lobby started, so reconnects and host commands work.
+     */
+    public void startPreparedMatch(final GameRules rules, final List<RegisteredPlayer> players,
+            final Map<RegisteredPlayer, IGuiGame> guis, final Map<RegisteredPlayer, LobbySlot> slots,
+            final Runnable onStart, final Runnable onEnd) {
+        hostedMatch = GuiBase.getInterface().hostMatch();
+        hostedMatch.setOnMatchOver(this::onMatchOver);
+        hostedMatch.setStartGameHook(onStart);
+        hostedMatch.setEndGameHook(onEnd);
+        hostedMatch.startMatch(rules, null, players, guis, null);
+
+        for (final Player p : hostedMatch.getGame().getPlayers()) {
+            final LobbySlot slot = slots.get(p.getRegisteredPlayer());
+            if (slot != null && p.getController() instanceof IGameController controller) {
+                gameControllers.put(slot, controller);
+            }
+        }
+        hostedMatch.gameControllers = gameControllers;
+        onGameStarted();
     }
 
     protected void onMatchOver() {

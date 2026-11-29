@@ -53,7 +53,30 @@ public class FGameClient implements IToServer, IHasForgeLog {
 
     static final int HEARTBEAT_INTERVAL_SECONDS = Integer.getInteger("forge.net.heartbeatInterval", 15);
     static final int READER_IDLE_SECONDS = 45;
-    private static final int[] BACKOFF_SECONDS = {1, 5, 15, 45, 60};
+    private static final int[] DEFAULT_BACKOFF_SECONDS = {1, 5, 15, 45, 60};
+
+    /** Delays between reconnect attempts, from forge.net.reconnectBackoff (comma separated seconds) when set. */
+    private static int[] backoffSeconds() {
+        final String setting = System.getProperty("forge.net.reconnectBackoff");
+        if (setting == null || setting.isBlank()) {
+            return DEFAULT_BACKOFF_SECONDS;
+        }
+        try {
+            return java.util.Arrays.stream(setting.split(",")).map(String::trim).mapToInt(Integer::parseInt).toArray();
+        } catch (NumberFormatException e) {
+            return DEFAULT_BACKOFF_SECONDS;
+        }
+    }
+
+    /** With forge.net.keepReconnecting, attempts past the end of the list keep going at the last delay. */
+    private static boolean mayAttempt(final int attemptIndex) {
+        return attemptIndex < backoffSeconds().length || Boolean.getBoolean("forge.net.keepReconnecting");
+    }
+
+    private static int delayBefore(final int attemptIndex) {
+        final int[] backoff = backoffSeconds();
+        return backoff[Math.min(attemptIndex, backoff.length - 1)];
+    }
     private static final int RESUME_WATCH_SECONDS = 5;
     private final IGuiGame clientGui;
     private final String hostname;
@@ -278,7 +301,7 @@ public class FGameClient implements IToServer, IHasForgeLog {
     }
 
     public static int getTotalReconnectAttempts() {
-        return BACKOFF_SECONDS.length;
+        return backoffSeconds().length;
     }
 
     /**
@@ -311,7 +334,7 @@ public class FGameClient implements IToServer, IHasForgeLog {
             channel.close();
         }
         channel = null;
-        notifyReconnectState(ReconnectState.RECONNECTING, 0, BACKOFF_SECONDS[0]);
+        notifyReconnectState(ReconnectState.RECONNECTING, 0, delayBefore(0));
         scheduleAttempt(0);
     }
 
@@ -322,12 +345,12 @@ public class FGameClient implements IToServer, IHasForgeLog {
     }
 
     private void scheduleAttempt(final int attemptIndex) {
-        if (attemptIndex >= BACKOFF_SECONDS.length) {
+        if (!mayAttempt(attemptIndex)) {
             transitionToFailed();
             return;
         }
         pendingAttempt = reconnectScheduler.schedule(() -> attemptReconnect(attemptIndex),
-                BACKOFF_SECONDS[attemptIndex], TimeUnit.SECONDS);
+                delayBefore(attemptIndex), TimeUnit.SECONDS);
     }
 
     private void attemptReconnect(final int attemptIndex) {
@@ -337,7 +360,7 @@ public class FGameClient implements IToServer, IHasForgeLog {
             }
         }
         netLog.info("[Reconnect] Attempt {}/{} - connecting to {}:{}",
-                attemptIndex + 1, BACKOFF_SECONDS.length, hostname, port);
+                attemptIndex + 1, backoffSeconds().length, hostname, port);
         try {
             connect();
             awaitResumeOrLobby(attemptIndex);
@@ -368,11 +391,11 @@ public class FGameClient implements IToServer, IHasForgeLog {
             if (shuttingDown || reconnectState != ReconnectState.RECONNECTING) return;
         }
         final int next = attemptIndex + 1;
-        if (next >= BACKOFF_SECONDS.length) {
+        if (!mayAttempt(next)) {
             transitionToFailed();
             return;
         }
-        notifyReconnectState(ReconnectState.RECONNECTING, next, BACKOFF_SECONDS[next]);
+        notifyReconnectState(ReconnectState.RECONNECTING, next, delayBefore(next));
         scheduleAttempt(next);
     }
 
@@ -450,6 +473,21 @@ public class FGameClient implements IToServer, IHasForgeLog {
         if (clientGui instanceof forge.gamemodes.net.NetworkGuiGame networkGui) {
             networkGui.onReconnectStateChanged(state, attemptIndex, nextDelaySeconds);
         }
+        for (final java.util.function.Consumer<ReconnectState> listener : RECONNECT_LISTENERS) {
+            try {
+                listener.accept(state);
+            } catch (RuntimeException e) {
+                netLog.warn("[Reconnect] Listener failed: {}", e.toString());
+            }
+        }
+    }
+
+    private static final java.util.List<java.util.function.Consumer<ReconnectState>> RECONNECT_LISTENERS =
+            new java.util.concurrent.CopyOnWriteArrayList<>();
+
+    /** Told every reconnect state change of every client in this program (a drop, each attempt, back, failed). */
+    public static void addReconnectListener(final java.util.function.Consumer<ReconnectState> listener) {
+        RECONNECT_LISTENERS.add(listener);
     }
 
     private class MessageHandler extends ChannelInboundHandlerAdapter {
@@ -457,6 +495,7 @@ public class FGameClient implements IToServer, IHasForgeLog {
         public void channelRead(final ChannelHandlerContext ctx, final Object msg) throws Exception {
             if (msg instanceof HeartbeatEvent) {
                 // Echo from server; its only purpose is to keep our READER_IDLE timer from firing
+                netLog.debug("[Heartbeat] received");
                 return;
             }
             if (msg instanceof MessageEvent event) {
@@ -482,7 +521,16 @@ public class FGameClient implements IToServer, IHasForgeLog {
                 // back over the in-game UI; the resume payload (setGameView) is what tells us
                 // we're back in the match. Seat-lost is signaled explicitly via SeatLostEvent.
                 if (isActiveChannel(ctx.channel()) && getReconnectState() == ReconnectState.RECONNECTING) {
-                    return;
+                    if (clientGui != null && clientGui.getGameView() != null) {
+                        return;
+                    }
+                    if (event.getSlot() < 0) {
+                        return;
+                    }
+                    // Dropped while still in the lobby: there is no game to resume, and a seat in the
+                    // lobby means we are back. Without this the resume watch would log in again and again.
+                    netLog.info("[Reconnect] Back in the lobby in slot {}", event.getSlot());
+                    onResumeResponseReceived();
                 }
                 for (final ILobbyListener listener : lobbyListeners) {
                     listener.update(event.getState(), event.getSlot());
@@ -498,8 +546,11 @@ public class FGameClient implements IToServer, IHasForgeLog {
         public void userEventTriggered(final ChannelHandlerContext ctx, final Object evt) throws Exception {
             if (evt instanceof IdleStateEvent ise) {
                 if (ise.state() == IdleState.WRITER_IDLE) {
+                    netLog.debug("[Heartbeat] sent");
                     ctx.writeAndFlush(new HeartbeatEvent());
                 } else if (ise.state() == IdleState.READER_IDLE) {
+                    netLog.warn("[Disconnect] No message from the host in {} seconds, closing the connection",
+                            READER_IDLE_SECONDS);
                     ctx.close();
                 }
             }

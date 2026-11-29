@@ -91,6 +91,12 @@ public class ProtocolGuiGame extends NetworkGuiGame implements IHasForgeLog {
     }
 
     public void pause() {
+        if (holdDialogs()) {
+            synchronized (holdLock) {
+                held = true;
+                answerNothing = false;
+            }
+        }
         paused = true;
     }
     public void resume() {
@@ -98,6 +104,87 @@ public class ProtocolGuiGame extends NetworkGuiGame implements IHasForgeLog {
     }
     public boolean isPaused() {
         return paused;
+    }
+
+    // With forge.net.holdDialogs, a question for a player whose connection dropped waits for them instead of
+    // being answered with nothing, and is asked again once releaseHeldDialogs says the game has been resent.
+    private final Object holdLock = new Object();
+    private boolean held;
+    private boolean answerNothing;
+    private int releases;
+
+    private static boolean holdDialogs() {
+        return Boolean.getBoolean("forge.net.holdDialogs");
+    }
+
+    /**
+     * Lets held questions go: asked again of the player (false), or answered with nothing as Forge does without
+     * holding (true, for a seat handed to the AI).
+     */
+    public void releaseHeldDialogs(final boolean answerWithNothing) {
+        synchronized (holdLock) {
+            held = false;
+            answerNothing = answerWithNothing;
+            releases++;
+            holdLock.notifyAll();
+        }
+    }
+
+    private boolean isHeld() {
+        synchronized (holdLock) {
+            return held;
+        }
+    }
+
+    /** Waits while held; true when the question should be asked again, false when it is to be answered with nothing. */
+    private boolean awaitRelease() {
+        synchronized (holdLock) {
+            while (held) {
+                try {
+                    holdLock.wait();
+                } catch (final InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return false;
+                }
+            }
+            return !answerNothing;
+        }
+    }
+
+    /**
+     * A question came back with nothing. Decided under one lock, so a release cannot slip in between checks: while
+     * held, wait for the release; if a release already happened while the question was out, follow it (ask again when
+     * the player is back, answer with nothing when the seat was handed over); otherwise nothing is the answer.
+     */
+    private boolean cutOffAskAgain(final ProtocolMethod method, final int releasesBefore) {
+        synchronized (holdLock) {
+            if (held) {
+                netLog.info("[Reconnect] Holding {} until the player is back", method);
+                return awaitRelease();
+            }
+            return releases != releasesBefore && !answerNothing;
+        }
+    }
+
+    /** Asks and waits; when holding, a question cut off by a drop is asked again once the player is back. */
+    private <T> T askHolding(final boolean sync, final ProtocolMethod method, final Object... args) {
+        while (true) {
+            if (isHeld() && !awaitRelease()) {
+                return null;
+            }
+            final int releasesBefore;
+            synchronized (holdLock) {
+                releasesBefore = releases;
+            }
+            if (sync) {
+                updateGameView();
+            }
+            final T reply = sender.sendAndWait(method, args);
+            if (reply == null && cutOffAskAgain(method, releasesBefore)) {
+                continue;
+            }
+            return reply;
+        }
     }
 
     /**
@@ -166,6 +253,7 @@ public class ProtocolGuiGame extends NetworkGuiGame implements IHasForgeLog {
      * dialogs whose args carry the full question (e.g. plain-text confirms).
      */
     private <T> T sendAndWait(final ProtocolMethod method, final Object... args) {
+        if (holdDialogs()) { return askHolding(false, method, args); }
         if (paused) { return null; }
         return sender.sendAndWait(method, args);
     }
@@ -176,6 +264,7 @@ public class ProtocolGuiGame extends NetworkGuiGame implements IHasForgeLog {
      * have to render the prompt. Game-thread-only.
      */
     private <T> T syncAndSendAndWait(final ProtocolMethod method, final Object... args) {
+        if (holdDialogs()) { return askHolding(true, method, args); }
         if (paused) { return null; }
         updateGameView();
         return sender.sendAndWait(method, args);

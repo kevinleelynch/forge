@@ -173,9 +173,19 @@ public class AiProfileUtil {
 
         return availableProfiles;
     }
-    
+
+    /** Extra AI choices for the lobby only (players another program builds); never picked at random. */
+    public static final List<String> EXTRA_PROFILES = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+    /** The profiles a lobby offers for an AI seat: the available profiles, then the extra ones. */
+    public static List<String> getLobbyProfiles() {
+        final List<String> profiles = getAvailableProfiles();
+        profiles.addAll(EXTRA_PROFILES);
+        return profiles;
+    }
+
     /**
-     * Returns an array of strings containing all available profiles including 
+     * Returns an array of strings containing all available profiles including
      * the special "Random" profiles.
      * @return ArrayList<String> - an array list of strings containing all 
      * available profiles including special random profile tags.
