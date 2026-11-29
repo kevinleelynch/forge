@@ -55,6 +55,39 @@ public final class ScryfallBulkDataSync {
      * Returns the number of sets written, or -1 on failure/cancellation before any data was merged.
      */
     public static int sync(String bulkDataType, Set<String> allowedLangs, ProgressListener progress, BooleanSupplier cancelled) {
+        // commander-agents bulk-sync.patch: Stop ends the sync at once, in every step (looking up the listing,
+        // connecting, waiting for headers, reading). The sync runs on its own thread; when Stop is pressed this returns
+        // -1 straight away. The thread left behind sees Stop before it would save anything, and ends at its own
+        // timeout if the network has stalled. Before, Stop was checked only after each whole line of the download.
+        final java.util.concurrent.atomic.AtomicInteger sets = new java.util.concurrent.atomic.AtomicInteger(-1);
+        final java.util.concurrent.atomic.AtomicReference<RuntimeException> failure = new java.util.concurrent.atomic.AtomicReference<>();
+        Thread work = new Thread(() -> {
+            try {
+                sets.set(syncNow(bulkDataType, allowedLangs, progress, cancelled));
+            } catch (RuntimeException e) {
+                failure.set(e);
+            }
+        }, "bulk-sync");
+        work.setDaemon(true);
+        work.start();
+        try {
+            while (work.isAlive()) {
+                work.join(200);
+                if (cancelled.getAsBoolean() && work.isAlive()) {
+                    return -1;
+                }
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return -1;
+        }
+        if (failure.get() != null) {
+            throw failure.get();
+        }
+        return sets.get();
+    }
+
+    private static int syncNow(String bulkDataType, Set<String> allowedLangs, ProgressListener progress, BooleanSupplier cancelled) {
         String downloadUrl = findBulkDataUrl(bulkDataType, progress);
         if (downloadUrl == null || cancelled.getAsBoolean()) {
             return -1;
@@ -164,6 +197,10 @@ public final class ScryfallBulkDataSync {
         InputStream counting = new FilterInputStream(conn.getInputStream()) {
             @Override
             public int read(byte[] b, int off, int len) throws IOException {
+                // Every read checks Stop, so bytes that never finish a line cannot keep a stopped sync going.
+                if (cancelled.getAsBoolean()) {
+                    throw new IOException("stopped");
+                }
                 int n = super.read(b, off, len);
                 if (n > 0) {
                     bytesRead[0] += n;
@@ -173,6 +210,9 @@ public final class ScryfallBulkDataSync {
 
             @Override
             public int read() throws IOException {
+                if (cancelled.getAsBoolean()) {
+                    throw new IOException("stopped");
+                }
                 int n = super.read();
                 if (n >= 0) {
                     bytesRead[0]++;
