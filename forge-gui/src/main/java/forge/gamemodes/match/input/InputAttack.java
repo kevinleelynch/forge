@@ -249,6 +249,14 @@ public class InputAttack extends InputSyncronizedBase {
             return true;
         }
 
+        // commander-agents attack-reasons: a creature of the attacker's that cannot attack this defender says why,
+        // naming the card whose rule forbids it, instead of being dropped without a word.
+        if (playerAttacks.getZone(ZoneType.Battlefield).contains(card) && card.isCreature()) {
+            final String why = forge.game.combat.AttackExplain.whyCantAttack(card, currentDefender);
+            if (why != null) {
+                getController().getGui().message(why, "Can't attack");
+            }
+        }
         updatePrompt();
         return false;
     }

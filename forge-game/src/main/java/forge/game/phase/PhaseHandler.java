@@ -623,7 +623,9 @@ public class PhaseHandler implements IHasForgeLog {
                 success = CombatUtil.validateAttackers(combat);
                 if (!success) {
                     for (final Player attacker : getActivePlayers()) {
-                        Objects.requireNonNullElse(attacker.getDeclaresAttackers(), attacker).getController().notifyOfValue(null, null, "Attack declaration invalid");
+                        // commander-agents attack-reasons: name the card whose rule refused the attack
+                        Objects.requireNonNullElse(attacker.getDeclaresAttackers(), attacker).getController().notifyOfValue(null, null,
+                                forge.game.combat.AttackExplain.whyAttackIsInvalid(attacker));
                     }
                     continue;
                 }
