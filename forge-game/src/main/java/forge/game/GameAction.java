@@ -2487,9 +2487,28 @@ public class GameAction {
         return goesFirst;
     }
 
+    /**
+     * commander-agents opening-concede: the players still in the game, each once, in turn order from first, or from the
+     * next player still in the game when first has left (conceded at "play or draw" or the mulligan question). Going
+     * around with getNextPlayerAfter until coming back to first never ended when first had left, since it only visits
+     * players still in the game.
+     */
+    private List<Player> inTurnOrderFrom(final Player first) {
+        List<Player> order = Lists.newArrayList();
+        Player start = first.hasLost() ? game.getNextPlayerAfter(first) : first;
+        Player p = start;
+        while (p != null && !order.contains(p)) {
+            order.add(p);
+            p = game.getNextPlayerAfter(p);
+        }
+        return order;
+    }
+
     private void runPreOpeningHandActions(final Player first) {
-        Player takesAction = first;
-        do {
+        for (final Player takesAction : inTurnOrderFrom(first)) {
+            if (takesAction.hasLost()) {
+                continue;
+            }
             List<Card> ploys = CardLists.filter(takesAction.getCardsIn(ZoneType.Command), input -> input.getName().equals("Emissary's Ploy"));
             CardCollectionView all = CardLists.filterControlledBy(game.getCardsInGame(), takesAction);
             List<Card> spires = CardLists.filter(all, input -> input.getName().equals("Cryptic Spires"));
@@ -2519,15 +2538,22 @@ public class GameAction {
                     }
                 }
             }
-            takesAction = game.getNextPlayerAfter(takesAction);
-        } while (takesAction != first);
+        }
     }
 
     // Returns the new player to go first
     private Player runOpeningHandActions(final Player first) {
-        Player takesAction = first;
-        Player newFirst = first;
-        do {
+        List<Player> order = inTurnOrderFrom(first);
+        if (order.isEmpty()) {
+            return first;
+        }
+        // The starting player, or the next one still in the game when the starting player has left.
+        final Player starter = order.get(0);
+        Player newFirst = starter;
+        for (final Player takesAction : order) {
+            if (takesAction.hasLost()) {
+                continue;
+            }
             List<SpellAbility> usableFromOpeningHand = Lists.newArrayList();
 
             // Select what can be activated from a given hand
@@ -2537,7 +2563,7 @@ public class GameAction {
                     if (kw.startsWith("MayEffectFromOpeningHand")) {
                         String[] split = kw.split(":");
                         final String effName = split[1];
-                        if (split.length > 2 && split[2].equalsIgnoreCase("!PlayFirst") && first == takesAction) {
+                        if (split.length > 2 && split[2].equalsIgnoreCase("!PlayFirst") && starter == takesAction) {
                             continue;
                         }
 
@@ -2564,8 +2590,7 @@ public class GameAction {
                     newFirst = takesAction;
                 }
             }
-            takesAction = game.getNextPlayerAfter(takesAction);
-        } while (takesAction != first);
+        }
         // state effects are checked only when someone gets priority
         return newFirst;
     }
