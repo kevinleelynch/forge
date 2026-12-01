@@ -281,9 +281,32 @@ public final class CommanderCardsAi {
      * Repeats only modes that take no target, since a second counter or bounce on the same target does nothing. An
      * empty list when even that does not reach the modes required.
      */
+    /**
+     * A mode whose second and third time are plainly more of the same good thing (final review I1): draw, tokens, life,
+     * or damage or life loss to the opponents only. Not a mode that touches every creature (Fiery Confluence's 1 damage
+     * to each creature was judged once, and three times kills its own creatures) or that needs a target.
+     */
+    static boolean repeatsWell(final SpellAbility mode) {
+        if (mode.usesTargeting()) {
+            return false;
+        }
+        final ApiType api = mode.getApi();
+        if (api == ApiType.Draw || api == ApiType.Token || api == ApiType.GainLife) {
+            return "You".equals(mode.getParamOrDefault("Defined", "You")) || mode.hasParam("TokenScript");
+        }
+        return (api == ApiType.DealDamage || api == ApiType.LoseLife)
+                && mode.getParamOrDefault("Defined", "").startsWith("Player.Opponent");
+    }
+
     public static java.util.List<forge.game.spellability.AbilitySub> charmModes(final Player ai, final SpellAbility sa,
             final java.util.List<forge.game.spellability.AbilitySub> choices, final int num, final int min) {
         final java.util.List<forge.game.spellability.AbilitySub> chosen = new java.util.ArrayList<>();
+        final Card host = sa.getHostCard();
+        if (host == null || sa.hasParam("Pawprint") || host.hasKeyword(forge.game.keyword.Keyword.SPREE)
+                || host.hasKeyword(forge.game.keyword.Keyword.ESCALATE) || host.hasKeyword(forge.game.keyword.Keyword.TIERED)) {
+            // Final review I1: modes with an extra cost stay CharmAi's, which checks each one can be paid.
+            return chosen;
+        }
         if (sa.costHasManaX()) {
             sa.setXManaCostPaid(null);
         }
@@ -299,7 +322,7 @@ public final class CommanderCardsAi {
         }
         if (sa.hasParam("CanRepeatModes")) {
             for (final forge.game.spellability.AbilitySub good : new java.util.ArrayList<>(chosen)) {
-                while (!good.usesTargeting() && chosen.size() < num) {
+                while (repeatsWell(good) && chosen.size() < num) {
                     chosen.add(good);
                 }
             }
@@ -572,10 +595,16 @@ public final class CommanderCardsAi {
             return null;
         }
         int damage = 0;
+        Card revealed = null;
         for (final Card c : ai.getCardsIn(ZoneType.Hand)) {
-            if (c.isCreature() && !c.equals(host)) {
-                damage = Math.max(damage, c.getCMC());
+            if (c.isCreature() && !c.equals(host) && c.getCMC() > damage) {
+                damage = c.getCMC();
+                revealed = c;
             }
+        }
+        // Forge's AI would reveal the creature it least wants (AiCostDecision), so the counted one is planned
+        if (revealed != null) {
+            REVEAL.put(sa.getRootAbility(), revealed);
         }
         int theirs = 0;
         for (final Card c : CardLists.getValidCards(ai.getGame().getCardsIn(ZoneType.Battlefield),
@@ -586,6 +615,15 @@ public final class CommanderCardsAi {
         }
         return theirs >= MARGIN ? new AiAbilityDecision(100, AiPlayDecision.WillPlay)
                 : new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+    }
+
+    /** The creature card revealedDamageAll counted, read when the reveal cost is paid (final review I2). */
+    private static final java.util.Map<SpellAbility, Card> REVEAL =
+            java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
+
+    /** The creature card revealedDamageAll counted, for the reveal cost to pay with (batch 3 review I2). */
+    public static Card plannedReveal(final SpellAbility sa) {
+        return sa == null ? null : REVEAL.get(sa.getRootAbility());
     }
 
     /** Power the opponent's creatures must have over its own for an exchange of armies to be worth it. */
@@ -955,6 +993,14 @@ public final class CommanderCardsAi {
         if (sac == null || (api != ApiType.DealDamage && api != ApiType.Draw && api != ApiType.Token)) {
             return null;
         }
+        // Final review C1: an amount that does not come from the sacrificed card is one Forge already judges (Siege-Gang
+        // Commander, Retrofitter Foundry, Trading Post): a fixed draw or token count stays Forge's entirely, and fixed
+        // damage only gets this plan when it is lethal or saves a card that would die anyway.
+        final String amountParam = api == ApiType.DealDamage ? "NumDmg" : api == ApiType.Draw ? "NumCards" : "TokenAmount";
+        final boolean counted = host.getSVar(sa.getParamOrDefault(amountParam, "")).startsWith("Sacrificed$");
+        if (!counted && api != ApiType.DealDamage) {
+            return null;
+        }
         final CardCollection choices = CardLists.getValidCards(ai.getCardsIn(ZoneType.Battlefield), sac.getType().split(";"),
                 ai, host, sa);
         choices.remove(host);
@@ -993,7 +1039,7 @@ public final class CommanderCardsAi {
             }
         }
         if (chosen == null) {
-            return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+            return counted ? new AiAbilityDecision(0, AiPlayDecision.CantPlayAi) : null;
         }
         if (target != null) {
             sa.resetTargets();

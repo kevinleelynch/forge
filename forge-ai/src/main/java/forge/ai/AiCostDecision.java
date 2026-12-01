@@ -568,6 +568,11 @@ public class AiCostDecision extends CostDecisionMakerBase {
 
         int c = cost.getAbilityAmount(ability);
 
+        // commander-agents ai-cards 3: reveal the card the decision counted (Disaster Radius)
+        final Card planned = forge.ai.ability.CommanderCardsAi.plannedReveal(ability);
+        if (c == 1 && planned != null && hand.contains(planned)) {
+            return PaymentDecision.card(planned);
+        }
         final AiController aic = ((PlayerControllerAi)player.getController()).getAi();
         return PaymentDecision.card(aic.getCardsToDiscard(c, type.split(";"), ability));
     }
