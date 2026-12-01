@@ -225,6 +225,34 @@ public final class CommanderCardsAi {
         return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
     }
 
+    /**
+     * "Exile X target creatures; each controller makes a token for each" (Curse of the Swine: a 2/2 Boar): Forge's AI
+     * paid X for every opponent's creature, even one worth no more than the token it becomes. Drops the opponents'
+     * creatures worth no more than that token (ComputerUtilCard.evaluateCreature). The list unchanged for other spells.
+     */
+    public static CardCollection worthReplacing(final Player ai, final SpellAbility sa, final CardCollection list) {
+        SpellAbility token = null;
+        for (SpellAbility sub = sa.getSubAbility(); sub != null && token == null; sub = sub.getSubAbility()) {
+            final SpellAbility each = sub.getApi() == ApiType.RepeatEach ? sub.getAdditionalAbility("RepeatSubAbility") : sub;
+            if (each != null && each.getApi() == ApiType.Token && each.hasParam("TokenScript")
+                    && each.getParamOrDefault("TokenOwner", "").contains("Controller")) {
+                token = each;
+            }
+        }
+        if (token == null || !"Exile".equals(sa.getParam("Destination"))) {
+            return list;
+        }
+        final Card proto = forge.game.card.token.TokenInfo.getProtoType(token.getParam("TokenScript").split(",")[0], token, ai);
+        if (proto == null || !proto.isCreature()) {
+            return list;
+        }
+        // On the board alone: Forge's value adds 20 for a card over a token, and more for its mana value, so a Grizzly
+        // Bears would always look better than the 2/2 Boar it becomes.
+        final int worth = ComputerUtilCard.evaluateCreature(proto, true, false) + (proto.isToken() ? 20 : 0);
+        return CardLists.filter(list, c -> !c.isCreature() || !c.getController().isOpponentOf(ai)
+                || ComputerUtilCard.evaluateCreature(c, true, false) + (c.isToken() ? 20 : 0) > worth);
+    }
+
     /** Damage the opponents must take from "each creature deals damage to its controller" for it to be worth a card. */
     static final int HIT_AT_LEAST = 4;
     /** How many more nonland permanents the opponents must lose than it does, for "keep one of each kind" to be worth it. */
