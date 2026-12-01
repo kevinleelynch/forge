@@ -1916,6 +1916,10 @@ public class PlayerControllerAi extends PlayerController {
             // a copy is worth its mana only with a target of its own when a second go at one target does nothing
             max = Math.min(max, replicateCopiesWorthPaying(sa));
         }
+        if (keyword.getKeyword() == Keyword.MULTIKICKER) {
+            // commander-agents ai-cards 2: no kick that buys nothing (Marshal's Anthem)
+            max = Math.min(max, forge.ai.ability.CommanderCardsAi.kicksWorthPaying(player, sa));
+        }
 
         int chosenAmount = 0;
 

@@ -98,6 +98,31 @@ public final class CommanderCardsAi {
         return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
     }
 
+    /**
+     * Multikicker that buys "up to X target cards" from an enters trigger (Marshal's Anthem: return up to X creature
+     * cards from your graveyard): Forge's AI paid every kick it could afford, even with nothing to return. At most one
+     * kick per card it could target. Integer.MAX_VALUE (no limit) for other cards.
+     */
+    public static int kicksWorthPaying(final Player ai, final SpellAbility sa) {
+        final Card host = sa.getHostCard();
+        if (host == null || !host.getSVar("X").contains("TimesKicked")) {
+            return Integer.MAX_VALUE;
+        }
+        for (final forge.game.trigger.Trigger t : host.getTriggers()) {
+            final SpellAbility trig = t.ensureAbility();
+            if (trig == null || !trig.usesTargeting() || !"X".equals(trig.getParam("TargetMax"))
+                    || !trig.hasParam("Origin") || !trig.hasParam("ValidTgts")) {
+                continue;
+            }
+            final CardCollection candidates = new CardCollection();
+            for (final ZoneType zone : ZoneType.listValueOf(trig.getParam("Origin"))) {
+                candidates.addAll(ai.getCardsIn(zone));
+            }
+            return CardLists.getValidCards(candidates, trig.getParam("ValidTgts"), ai, host, trig).size();
+        }
+        return Integer.MAX_VALUE;
+    }
+
     /** Damage the opponents must take from "each creature deals damage to its controller" for it to be worth a card. */
     static final int HIT_AT_LEAST = 4;
     /** How many more nonland permanents the opponents must lose than it does, for "keep one of each kind" to be worth it. */
