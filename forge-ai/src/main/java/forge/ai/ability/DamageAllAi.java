@@ -16,6 +16,11 @@ import java.util.function.Predicate;
 public class  DamageAllAi extends SpellAbilityAi {
     @Override
     protected AiAbilityDecision checkApiLogic(Player ai, SpellAbility sa) {
+        // commander-agents ai-cards 3: damage to the opponents' creatures by a revealed card (Disaster Radius)
+        final AiAbilityDecision taught = CommanderCardsAi.revealedDamageAll(ai, sa);
+        if (taught != null) {
+            return taught;
+        }
         // AI needs to be expanded, since this function can be pretty complex
         // based on what the expected targets could be
         final Card source = sa.getHostCard();

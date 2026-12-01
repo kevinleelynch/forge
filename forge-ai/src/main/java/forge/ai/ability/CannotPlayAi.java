@@ -13,6 +13,11 @@ public class CannotPlayAi extends SpellAbilityAi {
      */
     @Override
     protected AiAbilityDecision canPlay(Player aiPlayer, SpellAbility sa) {
+        // commander-agents ai-cards 3: remove counters and exile all tokens (Aether Snap)
+        final AiAbilityDecision taught = CommanderCardsAi.tokenSnap(aiPlayer, sa);
+        if (taught != null) {
+            return taught;
+        }
         return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
     }
 

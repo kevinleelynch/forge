@@ -23,6 +23,11 @@ import java.util.Map;
 public class CountersPutAllAi extends SpellAbilityAi {
     @Override
     protected AiAbilityDecision checkApiLogic(Player ai, SpellAbility sa) {
+        // commander-agents ai-cards 3: X -1/-1 counters on each creature (Black Sun's Zenith)
+        final AiAbilityDecision taught = CommanderCardsAi.shrinkAllX(ai, sa);
+        if (taught != null) {
+            return taught;
+        }
         // AI needs to be expanded, since this function can be pretty complex
         // based on what the expected targets could be
         final Card source = sa.getHostCard();

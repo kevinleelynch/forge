@@ -487,6 +487,209 @@ public final class CommanderCardsAi {
         return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
     }
 
+    /** What the opponents must lose beyond its own loss for a symmetric wipe to be cast (as MARGIN, from batch 1). */
+    static int wipeGain(final int theirs, final int mine) {
+        return theirs - mine;
+    }
+
+    /**
+     * "Remove all counters from all permanents and exile all tokens" (Aether Snap): RemoveCounterAll goes to Forge's
+     * CannotPlayAi. Casts when the opponents' tokens are worth MARGIN more than its own. Null for other effects.
+     */
+    public static AiAbilityDecision tokenSnap(final Player ai, final SpellAbility sa) {
+        final SpellAbility exile = sa.getSubAbility();
+        if (sa.getApi() != ApiType.RemoveCounterAll || exile == null || exile.getApi() != ApiType.ChangeZoneAll
+                || !exile.getParamOrDefault("ChangeType", "").contains("token")) {
+            return null;
+        }
+        int mine = 0;
+        int theirs = 0;
+        for (final Card c : ai.getGame().getCardsIn(ZoneType.Battlefield)) {
+            if (!c.isToken()) {
+                continue;
+            }
+            if (c.getController().equals(ai)) {
+                mine += worth(c);
+            } else if (c.getController().isOpponentOf(ai)) {
+                theirs += worth(c);
+            }
+        }
+        return wipeGain(theirs, mine) >= MARGIN ? new AiAbilityDecision(100, AiPlayDecision.WillPlay)
+                : new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+    }
+
+    /**
+     * "X -1/-1 counters on each creature" (Black Sun's Zenith): CountersPutAllAi did not choose X for a curse on every
+     * creature. Chooses the X up to what it can pay that kills the most of the opponents' creatures for the least of its
+     * own, and casts when that wins by MARGIN. Null for other counters.
+     */
+    public static AiAbilityDecision shrinkAllX(final Player ai, final SpellAbility sa) {
+        if (sa.getApi() != ApiType.PutCounterAll || !"M1M1".equals(sa.getParam("CounterType"))
+                || !"X".equals(sa.getParam("CounterNum")) || !sa.costHasManaX()) {
+            return null;
+        }
+        final CardCollection all = CardLists.getValidCards(ai.getGame().getCardsIn(ZoneType.Battlefield),
+                sa.getParamOrDefault("ValidCards", "Creature"), ai, sa.getHostCard(), sa);
+        final int most = forge.ai.ComputerUtilCost.setMaxXValue(sa, ai, false);
+        int bestX = 0;
+        int best = Integer.MIN_VALUE;
+        for (int x = 1; x <= most; x++) {
+            final int lose = x;
+            int mine = 0;
+            int theirs = 0;
+            for (final Card c : all) {
+                if (c.getNetToughness() > lose) {
+                    continue;
+                }
+                if (c.getController().equals(ai)) {
+                    mine += worth(c);
+                } else if (c.getController().isOpponentOf(ai)) {
+                    theirs += worth(c);
+                }
+            }
+            if (wipeGain(theirs, mine) > best) {
+                best = wipeGain(theirs, mine);
+                bestX = x;
+            }
+        }
+        if (bestX == 0 || best < MARGIN) {
+            sa.getRootAbility().setXManaCostPaid(null);
+            return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+        }
+        sa.getRootAbility().setXManaCostPaid(bestX);
+        return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+    }
+
+    /**
+     * "Reveal a creature card from your hand: X damage to each creature your opponents control, X its mana value"
+     * (Disaster Radius): DamageAllAi could not count X before the reveal. Counts the biggest creature card in hand and
+     * casts when the opponents' creatures that die are worth MARGIN. Null for other damage.
+     */
+    public static AiAbilityDecision revealedDamageAll(final Player ai, final SpellAbility sa) {
+        final Card host = sa.getHostCard();
+        if (sa.getApi() != ApiType.DamageAll || host == null || !sa.hasParam("NumDmg")
+                || !host.getSVar(sa.getParam("NumDmg")).startsWith("Revealed$CardManaCost")) {
+            return null;
+        }
+        int damage = 0;
+        for (final Card c : ai.getCardsIn(ZoneType.Hand)) {
+            if (c.isCreature() && !c.equals(host)) {
+                damage = Math.max(damage, c.getCMC());
+            }
+        }
+        int theirs = 0;
+        for (final Card c : CardLists.getValidCards(ai.getGame().getCardsIn(ZoneType.Battlefield),
+                sa.getParamOrDefault("ValidCards", "Creature.OppCtrl"), ai, host, sa)) {
+            if (c.getController().isOpponentOf(ai) && c.getNetToughness() <= damage) {
+                theirs += worth(c);
+            }
+        }
+        return theirs >= MARGIN ? new AiAbilityDecision(100, AiPlayDecision.WillPlay)
+                : new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+    }
+
+    /** Power the opponent's creatures must have over its own for an exchange of armies to be worth it. */
+    static final int SWAP_GAIN = 4;
+
+    /**
+     * "Untap all creatures you control and target opponent's; exchange control of them until end of turn; they gain
+     * haste" (Reins of Power): UntapAllAi had no logic for it. In its own first main phase, targets the opponent whose
+     * creatures have the most power, when that is SWAP_GAIN more than its own. Null for other untaps.
+     */
+    public static AiAbilityDecision swapArmies(final Player ai, final SpellAbility sa) {
+        final SpellAbility gain = sa.getSubAbility();
+        if (sa.getApi() != ApiType.UntapAll || !sa.usesTargeting() || gain == null || gain.getApi() != ApiType.GainControl
+                || !gain.getParamOrDefault("AllValid", "").contains("TargetedPlayerCtrl")) {
+            return null;
+        }
+        if (!ai.getGame().getPhaseHandler().is(forge.game.phase.PhaseType.MAIN1, ai)) {
+            return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+        }
+        int mine = 0;
+        for (final Card c : ai.getCreaturesInPlay()) {
+            mine += Math.max(0, c.getNetPower());
+        }
+        Player best = null;
+        int bestPower = 0;
+        for (final Player p : ai.getOpponents()) {
+            int power = 0;
+            for (final Card c : p.getCreaturesInPlay()) {
+                power += Math.max(0, c.getNetPower());
+            }
+            if (sa.canTarget(p) && power > bestPower) {
+                best = p;
+                bestPower = power;
+            }
+        }
+        if (best == null || bestPower < mine + SWAP_GAIN) {
+            return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+        }
+        sa.resetTargets();
+        sa.getTargets().add(best);
+        return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+    }
+
+    /** The gain control halves of an exchange of armies (Reins of Power), judged as a whole by swapArmies. */
+    public static boolean partOfSwap(final SpellAbility sa) {
+        final SpellAbility root = sa.getRootAbility();
+        return sa.getApi() == ApiType.GainControl && root != sa && root.getApi() == ApiType.UntapAll
+                && root.getSubAbility() != null && root.getSubAbility().getApi() == ApiType.GainControl
+                && root.getSubAbility().getParamOrDefault("AllValid", "").contains("TargetedPlayerCtrl");
+    }
+
+    /**
+     * "Exile all creatures you control; at the next end step, reveal and put that many creatures from your library"
+     * (Synthetic Destiny): ChangeZoneAllAi had no logic for exiling its own creatures. Casts in answer to a spell or
+     * ability that would destroy at least two of them. Null for other zone changes.
+     */
+    public static AiAbilityDecision hideFromWipe(final Player ai, final SpellAbility sa) {
+        final SpellAbility later = sa.getSubAbility();
+        if (sa.getApi() != ApiType.ChangeZoneAll || !"Creature.YouCtrl".equals(sa.getParam("ChangeType"))
+                || !"Exile".equals(sa.getParam("Destination")) || later == null || later.getApi() != ApiType.DelayedTrigger) {
+            return null;
+        }
+        // Forge's predictThreatenedObjects sees targeted removal, not a wipe: the opponents' wipes on the stack are
+        // counted here (Wrath of God's ValidCards).
+        int threatened = 0;
+        for (final forge.game.spellability.SpellAbilityStackInstance si : ai.getGame().getStack()) {
+            final SpellAbility s = si.getSpellAbility();
+            if (s.getActivatingPlayer() == null || !s.getActivatingPlayer().isOpponentOf(ai)
+                    || (s.getApi() != ApiType.DestroyAll && s.getApi() != ApiType.SacrificeAll) || !s.hasParam("ValidCards")) {
+                continue;
+            }
+            threatened += CardLists.getValidCards(ai.getCreaturesInPlay(), s.getParam("ValidCards"), s.getActivatingPlayer(),
+                    s.getHostCard(), s).size();
+        }
+        return threatened >= 2 ? new AiAbilityDecision(100, AiPlayDecision.WillPlay)
+                : new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+    }
+
+    /**
+     * "Each creature deals damage to itself equal to its power" (Wave of Reckoning): DamageEachAi had no logic for it.
+     * A creature dies when its power is at least its toughness; casts when the opponents lose MARGIN more than it does.
+     * Null for other damage.
+     */
+    public static AiAbilityDecision selfDamageAll(final Player ai, final SpellAbility sa) {
+        if (sa.getApi() != ApiType.EachDamage || !"True".equals(sa.getParam("EachToItself"))) {
+            return null;
+        }
+        int mine = 0;
+        int theirs = 0;
+        for (final Card c : CardLists.getValidCards(ai.getGame().getCardsIn(ZoneType.Battlefield),
+                sa.getParamOrDefault("ValidCards", "Creature"), ai, sa.getHostCard(), sa)) {
+            if (c.getNetPower() <= 0 || c.getNetPower() < c.getNetToughness() || c.hasKeyword(forge.game.keyword.Keyword.INDESTRUCTIBLE)) {
+                continue;
+            }
+            if (c.getController().equals(ai)) {
+                mine += worth(c);
+            } else if (c.getController().isOpponentOf(ai)) {
+                theirs += worth(c);
+            }
+        }
+        return wipeGain(theirs, mine) >= MARGIN ? new AiAbilityDecision(100, AiPlayDecision.WillPlay)
+                : new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+    }
+
     /** How much more an enters wipe may cost it than the opponents and still be cast (about a 2/2's worth). */
     static final int ENTER_WIPE_SLACK = 160;
 

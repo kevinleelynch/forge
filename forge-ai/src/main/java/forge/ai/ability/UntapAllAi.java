@@ -17,6 +17,11 @@ import forge.game.zone.ZoneType;
 public class UntapAllAi extends SpellAbilityAi {
     @Override
     protected AiAbilityDecision canPlay(Player aiPlayer, SpellAbility sa) {
+        // commander-agents ai-cards 3: exchange its creatures with an opponent's for its attack (Reins of Power)
+        final AiAbilityDecision taught = CommanderCardsAi.swapArmies(aiPlayer, sa);
+        if (taught != null) {
+            return taught;
+        }
         final Card source = sa.getHostCard();
 
         final AbilitySub abSub = sa.getSubAbility();

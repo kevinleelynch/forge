@@ -291,6 +291,10 @@ public class ControlGainAi extends SpellAbilityAi {
 
     @Override
     public AiAbilityDecision chkDrawback(final Player ai, SpellAbility sa) {
+        // commander-agents ai-cards 3: the exchange halves of Reins of Power, weighed as a whole by swapArmies
+        if (CommanderCardsAi.partOfSwap(sa)) {
+            return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+        }
         final Game game = ai.getGame();
 
         // Special card logic that is processed elsewhere
