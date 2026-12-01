@@ -8,7 +8,6 @@ SVar:DBGainLifeYou:DB$ GainLife | Defined$ You | LifeAmount$ X | SubAbility$ DBG
 SVar:DBGainLifeOpp:DB$ GainLife | Defined$ ChosenPlayer | LifeAmount$ Y
 SVar:X:Count$Valid Creature.YouCtrl/Twice
 SVar:Y:Count$Valid Creature.ChosenCtrl/Twice
-AI:RemoveDeck:All
 AI:RemoveDeck:Random
 DeckHas:Ability$Token
 Oracle:Choose an opponent. You and that player each create three 1/1 white Spirit creature tokens with flying.\nChoose an opponent. You gain 2 life for each creature you control and that player gains 2 life for each creature they control.
