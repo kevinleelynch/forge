@@ -258,6 +258,11 @@ public class ControlGainAi extends SpellAbilityAi {
 
     @Override
     protected AiAbilityDecision doTriggerNoCost(Player ai, SpellAbility sa, boolean mandatory) {
+        // commander-agents ai-cards 2: lending the equipped creature to an opponent (Assault Suit)
+        final AiAbilityDecision lend = CommanderCardsAi.lendEquipped(ai, sa, mandatory);
+        if (lend != null) {
+            return lend;
+        }
         if (!sa.usesTargeting()) {
             if (mandatory) {
                 return new AiAbilityDecision(100, AiPlayDecision.WillPlay);

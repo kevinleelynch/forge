@@ -170,6 +170,28 @@ public final class CommanderCardsAi {
         return true;
     }
 
+    /**
+     * "You may have that player gain control of equipped creature until end of turn" (Assault Suit, at each opponent's
+     * upkeep; the creature cannot attack its owner): Forge's AI always said yes. Lends only a creature with no activated
+     * ability other than mana abilities (a lent Royal Assassin could destroy its own creatures) to a player who has
+     * someone else to attack. Null for other effects or when it must.
+     */
+    public static AiAbilityDecision lendEquipped(final Player ai, final SpellAbility sa, final boolean mandatory) {
+        if (mandatory || sa.getApi() != ApiType.GainControl || !"Equipped".equals(sa.getParam("Defined"))
+                || !sa.hasParam("NewController") || sa.getHostCard() == null) {
+            return null;
+        }
+        final Card creature = sa.getHostCard().getEquipping();
+        final Player taker = ai.getGame().getPhaseHandler().getPlayerTurn();
+        if (creature == null || taker == null || !taker.isOpponentOf(ai)) {
+            return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+        }
+        final boolean usable = creature.getSpellAbilities().anyMatch(s -> s.isAbility() && !s.isManaAbility());
+        final boolean someoneElse = taker.getOpponents().anyMatch(p -> !p.equals(ai) && p.isInGame());
+        return usable || !someoneElse ? new AiAbilityDecision(0, AiPlayDecision.CantPlayAi)
+                : new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+    }
+
     /** Damage the opponents must take from "each creature deals damage to its controller" for it to be worth a card. */
     static final int HIT_AT_LEAST = 4;
     /** How many more nonland permanents the opponents must lose than it does, for "keep one of each kind" to be worth it. */
