@@ -96,6 +96,11 @@ public class DamageDealAi extends DamageAiBase {
 
     @Override
     protected AiAbilityDecision canPlay(Player ai, SpellAbility sa) {
+        // commander-agents ai-cards 3: radiance damage (Cleansing Beam) and damage paid in life (Fire Covenant)
+        final AiAbilityDecision taught = CommanderCardsAi.taughtDamage(ai, sa);
+        if (taught != null) {
+            return taught;
+        }
         final Cost abCost = sa.getPayCosts();
         final Card source = sa.getHostCard();
         final String sourceName = ComputerUtilAbility.getAbilitySourceName(sa);

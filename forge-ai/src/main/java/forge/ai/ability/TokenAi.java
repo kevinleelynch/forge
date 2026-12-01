@@ -44,6 +44,10 @@ public class TokenAi extends SpellAbilityAi {
 
     @Override
     protected boolean checkPhaseRestrictions(final Player ai, final SpellAbility sa, final PhaseHandler ph) {
+        // commander-agents ai-cards 3: the count needs the targets, chosen in checkApiLogic (Call the Coppercoats)
+        if (CommanderCardsAi.countsTargetedPlayersCreatures(sa)) {
+            return true;
+        }
         final Card source = sa.getHostCard();
         // Planeswalker-related flags
         boolean pwMinus = false;
@@ -132,6 +136,11 @@ public class TokenAi extends SpellAbilityAi {
 
     @Override
     protected AiAbilityDecision checkApiLogic(final Player ai, final SpellAbility sa) {
+        // commander-agents ai-cards 3: a token for each creature the target opponents control (Call the Coppercoats)
+        final AiAbilityDecision taught = CommanderCardsAi.tokensPerOpposingCreature(ai, sa);
+        if (taught != null) {
+            return taught;
+        }
         final Game game = ai.getGame();
         final Player opp = ai.getWeakestOpponent();
 

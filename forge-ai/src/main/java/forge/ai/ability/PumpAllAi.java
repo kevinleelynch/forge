@@ -27,6 +27,11 @@ public class PumpAllAi extends PumpAiBase {
      */
     @Override
     protected AiAbilityDecision checkApiLogic(final Player ai, final SpellAbility sa) {
+        // commander-agents ai-cards 3: flashback for its graveyard (Past in Flames) and reach to block a flier (Tower Defense)
+        final AiAbilityDecision taught = CommanderCardsAi.taughtPumpAll(ai, sa);
+        if (taught != null) {
+            return taught;
+        }
         // commander-agents ai-cards: "pay X life: all creatures get -X/-X" is a wipe with an X to choose (Toxic Deluge)
         final AiAbilityDecision lifeWipe = CommanderCardsAi.lifeWipe(ai, sa);
         if (lifeWipe != null) {
