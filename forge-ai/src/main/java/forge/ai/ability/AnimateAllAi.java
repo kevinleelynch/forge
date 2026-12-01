@@ -17,6 +17,11 @@ public class AnimateAllAi extends SpellAbilityAi {
         if (open != null) {
             return open;
         }
+        // commander-agents ai-cards 2: "X: creatures you control become X/X" after blockers (Mirror Entity)
+        final AiAbilityDecision pump = CommanderCardsAi.mirrorPump(aiPlayer, sa);
+        if (pump != null) {
+            return pump;
+        }
         String logic = sa.getParamOrDefault("AILogic", "");
 
         if ("CreatureAdvantage".equals(logic) && !aiPlayer.getCreaturesInPlay().isEmpty()) {

@@ -61,6 +61,43 @@ public final class CommanderCardsAi {
         return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
     }
 
+    /** Extra combat damage "creatures you control become X/X" must add for the mana (ai-cards 2). */
+    static final int PUMP_GAIN = 2;
+
+    /**
+     * "X: creatures you control have base power and toughness X/X" (Mirror Entity): Forge's AI had no logic for it and
+     * never used it. In its own combat, once blockers are declared, it pays the most X it can when that adds at least
+     * PUMP_GAIN damage from its unblocked attackers; at any other time it holds (the ability ends with the turn). Null
+     * for other abilities.
+     */
+    public static AiAbilityDecision mirrorPump(final Player ai, final SpellAbility sa) {
+        if (sa.getApi() != ApiType.AnimateAll || !"X".equals(sa.getParam("Power")) || !"X".equals(sa.getParam("Toughness"))
+                || !sa.costHasManaX()) {
+            return null;
+        }
+        final forge.game.Game game = ai.getGame();
+        final forge.game.combat.Combat combat = game.getCombat();
+        if (combat == null || !ai.equals(combat.getAttackingPlayer())
+                || !game.getPhaseHandler().is(forge.game.phase.PhaseType.COMBAT_DECLARE_BLOCKERS)) {
+            return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+        }
+        final CardCollection unblocked = CardLists.filter(combat.getAttackers(),
+                c -> c.getController().equals(ai) && !combat.isBlocked(c));
+        if (unblocked.isEmpty()) {
+            return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+        }
+        final int x = forge.ai.ComputerUtilCost.setMaxXValue(sa, ai, false);
+        int now = 0;
+        for (final Card c : unblocked) {
+            now += Math.max(0, c.getNetCombatDamage());
+        }
+        if (x * unblocked.size() - now < PUMP_GAIN) {
+            sa.getRootAbility().setXManaCostPaid(null);
+            return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+        }
+        return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+    }
+
     /** Damage the opponents must take from "each creature deals damage to its controller" for it to be worth a card. */
     static final int HIT_AT_LEAST = 4;
     /** How many more nonland permanents the opponents must lose than it does, for "keep one of each kind" to be worth it. */
