@@ -17,6 +17,11 @@ public class DamageEachAi extends DamageAiBase {
      */
     @Override
     protected AiAbilityDecision canPlay(Player ai, SpellAbility sa) {
+        // commander-agents ai-cards 3: each creature deals damage to itself (Wave of Reckoning)
+        final AiAbilityDecision taught = CommanderCardsAi.selfDamageAll(ai, sa);
+        if (taught != null) {
+            return taught;
+        }
         final String logic = sa.getParam("AILogic");
 
         PlayerCollection targetableOpps = ai.getOpponents().filter(PlayerPredicates.isTargetableBy(sa));

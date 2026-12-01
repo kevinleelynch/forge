@@ -20,6 +20,11 @@ import java.util.Map;
 public class ChangeZoneAllAi extends SpellAbilityAi {
     @Override
     protected AiAbilityDecision canPlay(Player ai, SpellAbility sa) {
+        // commander-agents ai-cards 3: exile its creatures before a wipe, replaced later (Synthetic Destiny)
+        final AiAbilityDecision taught = CommanderCardsAi.hideFromWipe(ai, sa);
+        if (taught != null) {
+            return taught;
+        }
         // Change Zone All, can be any type moving from one zone to another
         final Cost abCost = sa.getPayCosts();
         final Card source = sa.getHostCard();
