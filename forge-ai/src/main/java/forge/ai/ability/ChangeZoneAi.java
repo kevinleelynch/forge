@@ -140,6 +140,11 @@ public class ChangeZoneAi extends SpellAbilityAi {
 
     @Override
     protected AiAbilityDecision checkApiLogic(Player aiPlayer, SpellAbility sa) {
+        // commander-agents ai-cards: a land given up for the commander only once it saves tax (Command Beacon)
+        final AiAbilityDecision beacon = CommanderCardsAi.commanderToHand(aiPlayer, sa);
+        if (beacon != null) {
+            return beacon;
+        }
         multipleCardsToChoose.clear();
         String aiLogic = sa.getParam("AILogic");
         if (aiLogic != null) {

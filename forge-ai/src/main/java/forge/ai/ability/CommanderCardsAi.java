@@ -147,14 +147,15 @@ public final class CommanderCardsAi {
             }
         }
         if (from == null) {
-            return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+            // no -1/-1 counter to move: other cards of this shape (Rikku, Black Panther) keep Forge's own logic
+            return null;
         }
         final CardCollection theirs = CardLists.filter(ai.getOpponents().getCardsIn(ZoneType.Battlefield),
                 c -> c.isCreature() && move.canTarget(c));
         final CardCollection killed = CardLists.filter(theirs, c -> c.getNetToughness() <= 1);
         final Card to = ComputerUtilCard.getBestCreatureAI(killed.isEmpty() ? theirs : killed);
         if (to == null) {
-            return new AiAbilityDecision(0, AiPlayDecision.TargetingFailed);
+            return null;
         }
         sa.resetTargets();
         sa.getTargets().add(from);
@@ -184,17 +185,55 @@ public final class CommanderCardsAi {
         }
         final boolean shielded = ai.getOpponents().getCreaturesInPlay().anyMatch(
                 c -> c.hasKeyword(forge.game.keyword.Keyword.HEXPROOF) || c.hasKeyword(forge.game.keyword.Keyword.SHROUD));
+        // Only where the answer can follow before the effect ends (final review): an opponent's end step with an
+        // instant answer, or its own main phase with the stack empty.
+        final forge.game.phase.PhaseHandler ph = ai.getGame().getPhaseHandler();
+        final boolean theirEnd = ph.getPlayerTurn().isOpponentOf(ai) && ph.is(forge.game.phase.PhaseType.END_OF_TURN);
+        final boolean myMain = ph.isPlayerTurn(ai) && ph.getPhase().isMain() && ai.getGame().getStack().isEmpty();
+        // The mana left after this ability: the source taps itself and the rest of its cost comes from elsewhere.
+        final int left = forge.ai.ComputerUtilMana.getAvailableManaEstimate(ai, false) - 1
+                - (sa.getPayCosts() == null ? 0 : sa.getPayCosts().getTotalMana().getCMC());
         boolean answer = false;
         for (final Card c : ai.getCardsIn(ZoneType.Hand)) {
+            final boolean inTime = myMain || theirEnd && (c.isInstant() || c.hasKeyword(forge.game.keyword.Keyword.FLASH));
+            if (!inTime || c.getCMC() > left) {
+                continue;
+            }
             for (final SpellAbility spell : c.getSpellAbilities()) {
-                if (spell.usesTargeting() && spell.getTargetRestrictions() != null
-                        && java.util.Arrays.stream(spell.getTargetRestrictions().getValidTgts()).anyMatch(v -> v.startsWith("Creature"))) {
+                if (removes(spell)) {
                     answer = true;
                 }
             }
         }
         final boolean worth = shielded && answer;
         return new AiAbilityDecision(worth ? 100 : 0, worth ? AiPlayDecision.WillPlay : AiPlayDecision.CantPlayAi);
+    }
+
+    /**
+     * "Sacrifice this: put your commander into your hand from the command zone" (Command Beacon): worth a land only once
+     * a commander there carries tax (it has been cast before); at no tax it saves nothing (final review). Null for other
+     * abilities.
+     */
+    public static AiAbilityDecision commanderToHand(final Player ai, final SpellAbility sa) {
+        if (sa.getApi() != ApiType.ChangeZone || !"Command".equals(sa.getParam("Origin")) || !"Hand".equals(sa.getParam("Destination"))
+                || !sa.getParamOrDefault("ChangeType", "").contains("IsCommander") || sa.getPayCosts() == null
+                || !sa.getPayCosts().hasSpecificCostType(forge.game.cost.CostSacrifice.class)) {
+            return null;
+        }
+        final boolean taxed = ai.getCardsIn(ZoneType.Command).anyMatch(c -> c.isCommander() && ai.getCommanderCast(c) > 0);
+        return new AiAbilityDecision(taxed ? 100 : 0, taxed ? AiPlayDecision.WillPlay : AiPlayDecision.CantPlayAi);
+    }
+
+    /** A spell that destroys, exiles, bounces, damages, shrinks or takes a target creature: an answer to one. */
+    static boolean removes(final SpellAbility spell) {
+        if (!spell.usesTargeting() || spell.getTargetRestrictions() == null
+                || java.util.Arrays.stream(spell.getTargetRestrictions().getValidTgts()).noneMatch(v -> v.startsWith("Creature"))) {
+            return false;
+        }
+        final ApiType api = spell.getApi();
+        return api == ApiType.Destroy || api == ApiType.DealDamage || api == ApiType.GainControl
+                || api == ApiType.ChangeZone && !"Battlefield".equals(spell.getParam("Destination"))
+                || api == ApiType.Pump && spell.isCurse();
     }
 
     /** How many nonland permanents a player loses keeping one artifact, creature, enchantment and planeswalker. */
