@@ -38,6 +38,11 @@ public class DestroyAllAi extends SpellAbilityAi {
 
     @Override
     protected AiAbilityDecision checkApiLogic(final Player ai, SpellAbility sa) {
+        // commander-agents ai-cards 3: an ability that destroys every nonland permanent (Oblivion Stone)
+        final AiAbilityDecision taught = CommanderCardsAi.permanentWipe(ai, sa);
+        if (taught != null) {
+            return taught;
+        }
         // AI needs to be expanded, since this function can be pretty complex
         // based on what the expected targets could be
         final String aiLogic = sa.getParamOrDefault("AILogic", "");

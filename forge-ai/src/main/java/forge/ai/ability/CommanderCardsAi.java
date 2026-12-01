@@ -762,6 +762,10 @@ public final class CommanderCardsAi {
         if (sa.getApi() != ApiType.DealDamage || !sa.usesTargeting()) {
             return null;
         }
+        final AiAbilityDecision sacrificed = sacrificeFor(ai, sa);
+        if (sacrificed != null) {
+            return sacrificed;
+        }
         if ("True".equals(sa.getParam("Radiance"))) {
             final int dmg = forge.game.ability.AbilityUtils.calculateAmount(sa.getHostCard(), sa.getParamOrDefault("NumDmg", "0"), sa);
             Card best = null;
@@ -854,6 +858,149 @@ public final class CommanderCardsAi {
                     : new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
         }
         return null;
+    }
+
+    /**
+     * An ability that destroys every nonland permanent but those marked (Oblivion Stone): DestroyAllAi refused it. Casts
+     * when the opponents lose MARGIN more than it does. Null for spells and other wipes.
+     */
+    public static AiAbilityDecision permanentWipe(final Player ai, final SpellAbility sa) {
+        if (sa.getApi() != ApiType.DestroyAll || sa.isSpell() || !sa.getParamOrDefault("ValidCards", "").startsWith("Permanent")) {
+            return null;
+        }
+        int mine = 0;
+        int theirs = 0;
+        for (final Card c : CardLists.getValidCards(ai.getGame().getCardsIn(ZoneType.Battlefield), sa.getParam("ValidCards"),
+                ai, sa.getHostCard(), sa)) {
+            if (c.equals(sa.getHostCard())) {
+                continue;
+            }
+            if (c.getController().equals(ai)) {
+                mine += worth(c);
+            } else if (c.getController().isOpponentOf(ai)) {
+                theirs += worth(c);
+            }
+        }
+        return theirs - mine >= MARGIN ? new AiAbilityDecision(100, AiPlayDecision.WillPlay)
+                : new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+    }
+
+    /** "Remove all counters" following a permanent wipe (Oblivion Stone's fate counters): part of the wipe's decision. */
+    public static boolean cleanupAfterWipe(final SpellAbility sa) {
+        return sa.getApi() == ApiType.RemoveCounterAll && sa.getParent() != null && sa.getParent().getApi() == ApiType.DestroyAll;
+    }
+
+    /** A sacrifice of its own source that the ability's decision already weighed: a wheel, a permanent wipe. */
+    public static boolean sacrificeItselfWeighed(final SpellAbility sa) {
+        if (sa == null || sa.isSpell()) {
+            return false;
+        }
+        final SpellAbility draw = sa.getSubAbility();
+        final boolean wheel = sa.getApi() == ApiType.Discard && "Hand".equals(sa.getParam("Mode"))
+                && "Player".equals(sa.getParam("Defined")) && draw != null && draw.getApi() == ApiType.Draw;
+        final boolean wipe = sa.getApi() == ApiType.DestroyAll && sa.getParamOrDefault("ValidCards", "").startsWith("Permanent");
+        return wheel || wipe;
+    }
+
+    /** The sacrifice each decision of sacrificeFor chose, for the cost payment to make (as movePlanned, batch 1). */
+    private static final java.util.Map<SpellAbility, Card> SACRIFICE =
+            java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
+
+    /** The card sacrificeFor chose to sacrifice for this ability, or null. */
+    public static Card plannedSacrifice(final SpellAbility sa) {
+        return sa == null ? null : SACRIFICE.get(sa.getRootAbility());
+    }
+
+    /** What a 2/2 token is worth against a creature sacrificed for tokens. */
+    static final int TOKEN_WORTH = 130;
+
+    /** The amount an effect takes from the sacrificed card (its mana value or power), or -1 for a fixed amount. */
+    private static int fromSacrificed(final SpellAbility sa, final String param, final Card c) {
+        final String svar = sa.getHostCard().getSVar(sa.getParamOrDefault(param, ""));
+        if (svar.startsWith("Sacrificed$CardManaCost")) {
+            return c.getCMC();
+        }
+        if (svar.startsWith("Sacrificed$CardPower")) {
+            return Math.max(0, c.getNetPower());
+        }
+        return -1;
+    }
+
+    /** Whether a token effect counts the sacrificed card (Ghoulcaller Gisa): its count is known only once chosen. */
+    public static boolean countsSacrificed(final SpellAbility sa) {
+        return sa.getApi() == ApiType.Token && sa.getHostCard() != null && sa.hasParam("TokenAmount")
+                && sa.getHostCard().getSVar(sa.getParam("TokenAmount")).startsWith("Sacrificed$");
+    }
+
+    /**
+     * Abilities that sacrifice another permanent as a cost and do something with it, which Forge's AI never used: it
+     * saw an amount of 0 before the sacrifice and had no preference for what to sacrifice. Damage (Bosh, Iron Golem:
+     * the artifact's mana value; Goblin Bombardment: 1) when it is lethal to an opponent, or when the sacrificed card
+     * would die anyway; cards for its power (Greater Good) when that creature would die anyway; tokens for its power
+     * (Ghoulcaller Gisa) when they are worth more than the creature. Chooses the cheapest card that does it, and the
+     * cost payment sacrifices that card (plannedSacrifice). Null when the ability has no such cost.
+     */
+    public static AiAbilityDecision sacrificeFor(final Player ai, final SpellAbility sa) {
+        final Card host = sa.getHostCard();
+        if (host == null || sa.isSpell() || sa.getPayCosts() == null) {
+            return null;
+        }
+        forge.game.cost.CostSacrifice sac = null;
+        for (final forge.game.cost.CostPart part : sa.getPayCosts().getCostParts()) {
+            if (part instanceof forge.game.cost.CostSacrifice s && !s.payCostFromSource()) {
+                sac = s;
+            }
+        }
+        final ApiType api = sa.getApi();
+        if (sac == null || (api != ApiType.DealDamage && api != ApiType.Draw && api != ApiType.Token)) {
+            return null;
+        }
+        final CardCollection choices = CardLists.getValidCards(ai.getCardsIn(ZoneType.Battlefield), sac.getType().split(";"),
+                ai, host, sa);
+        choices.remove(host);
+        choices.sort((a, b) -> Integer.compare(worth(a), worth(b)));
+        final java.util.List<forge.game.GameObject> threatened = forge.ai.ComputerUtil.predictThreatenedObjects(ai, null);
+        SACRIFICE.remove(sa.getRootAbility());
+        Card chosen = null;
+        forge.game.GameObject target = null;
+        for (final Card c : choices) {
+            if (api == ApiType.DealDamage) {
+                final int from = fromSacrificed(sa, "NumDmg", c);
+                final int dmg = from >= 0 ? from : forge.game.ability.AbilityUtils.calculateAmount(host, sa.getParam("NumDmg"), sa);
+                for (final Player p : ai.getOpponents()) {
+                    if (dmg > 0 && p.getLife() <= dmg && p.canLoseLife() && sa.canTarget(p)) {
+                        target = p;
+                    }
+                }
+                if (target == null && threatened.contains(c) && dmg > 0) {
+                    for (final Card t : ai.getGame().getCardsIn(ZoneType.Battlefield)) {
+                        if (t.isCreature() && t.getController().isOpponentOf(ai) && sa.canTarget(t)
+                                && t.getNetToughness() - t.getDamage() <= dmg && (target == null || worth(t) > worth((Card) target))) {
+                            target = t;
+                        }
+                    }
+                }
+                if (target != null) {
+                    chosen = c;
+                    break;
+                }
+            } else if (api == ApiType.Draw && fromSacrificed(sa, "NumCards", c) >= 2 && threatened.contains(c)) {
+                chosen = c;
+                break;
+            } else if (api == ApiType.Token && fromSacrificed(sa, "TokenAmount", c) * TOKEN_WORTH > worth(c) + TOKEN_WORTH) {
+                chosen = c;
+                break;
+            }
+        }
+        if (chosen == null) {
+            return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+        }
+        if (target != null) {
+            sa.resetTargets();
+            sa.getTargets().add(target);
+        }
+        SACRIFICE.put(sa.getRootAbility(), chosen);
+        return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
     }
 
     /** How much more an enters wipe may cost it than the opponents and still be cast (about a 2/2's worth). */

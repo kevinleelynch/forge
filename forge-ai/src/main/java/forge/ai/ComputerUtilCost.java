@@ -359,6 +359,10 @@ public class ComputerUtilCost {
         for (final CostPart part : cost.getCostParts()) {
             if (part instanceof CostSacrifice sac) {
                 if (sac.payCostFromSource()) {
+                    // commander-agents ai-cards 3: a sacrifice its decision already weighed (Magus of the Wheel, Oblivion Stone)
+                    if (forge.ai.ability.CommanderCardsAi.sacrificeItselfWeighed(sourceAbility)) {
+                        continue;
+                    }
                     if (!important) {
                         return false;
                     }

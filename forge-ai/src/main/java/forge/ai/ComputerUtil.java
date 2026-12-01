@@ -318,6 +318,11 @@ public class ComputerUtil {
         return getCardPreference(ai, activate, pref, typeList, null);
     }
     public static Card getCardPreference(final Player ai, final Card activate, final String pref, final CardCollection typeList, SpellAbility sa) {
+        // commander-agents ai-cards 3: the sacrifice CommanderCardsAi.sacrificeFor chose with its decision
+        final Card planned = "SacCost".equals(pref) ? forge.ai.ability.CommanderCardsAi.plannedSacrifice(sa) : null;
+        if (planned != null && typeList.contains(planned)) {
+            return planned;
+        }
         final Game game = ai.getGame();
         String prefDef = "";
         if (activate != null) {
