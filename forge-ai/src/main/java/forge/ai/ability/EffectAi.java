@@ -38,6 +38,11 @@ import java.util.Set;
 public class EffectAi extends SpellAbilityAi {
     @Override
     protected AiAbilityDecision checkApiLogic(final Player ai, final SpellAbility sa) {
+        // commander-agents ai-cards 3: draw for a creature's combat damage this turn (Hunter's Insight)
+        final AiAbilityDecision insight = CommanderCardsAi.drawOnCombatDamage(ai, sa);
+        if (insight != null) {
+            return insight;
+        }
         final Game game = ai.getGame();
         final PhaseHandler phase = game.getPhaseHandler();
         boolean randomReturn = MyRandom.getRandom().nextFloat() <= .6667;

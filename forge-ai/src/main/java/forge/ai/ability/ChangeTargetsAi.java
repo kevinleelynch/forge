@@ -19,6 +19,11 @@ public class ChangeTargetsAi extends SpellAbilityAi {
      */
     @Override
     protected AiAbilityDecision checkApiLogic(Player ai, SpellAbility sa) {
+        // commander-agents ai-cards 3: new targets for a spell, then a copy (Wild Ricochet)
+        final AiAbilityDecision turned = CommanderCardsAi.turnAndCopy(ai, sa);
+        if (turned != null) {
+            return turned;
+        }
         final Game game = sa.getHostCard().getGame();
         final SpellAbility topSa = game.getStack().isEmpty() ? null
                 : ComputerUtilAbility.getTopSpellAbilityOnStack(game, sa);

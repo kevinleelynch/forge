@@ -24,6 +24,11 @@ public class ChooseCardAi extends SpellAbilityAi {
      */
     @Override
     protected AiAbilityDecision checkApiLogic(final Player ai, final SpellAbility sa) {
+        // commander-agents ai-cards 3: creatures from graveyards paid in life (Command the Dreadhorde)
+        final AiAbilityDecision bought = CommanderCardsAi.reanimateForLife(ai, sa);
+        if (bought != null) {
+            return bought;
+        }
         if (sa.usesTargeting()) {
             sa.resetTargets();
             // search targetable Opponents

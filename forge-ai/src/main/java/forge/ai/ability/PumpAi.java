@@ -121,6 +121,10 @@ public class PumpAi extends PumpAiBase {
         if (moved != null) {
             return moved;
         }
+        // commander-agents ai-cards 3: a spell whose only effect is cascade (Throes of Chaos)
+        if (CommanderCardsAi.cascadeOnly(sa)) {
+            return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+        }
         final Game game = ai.getGame();
         final Card source = sa.getHostCard();
         final SpellAbility root = sa.getRootAbility();

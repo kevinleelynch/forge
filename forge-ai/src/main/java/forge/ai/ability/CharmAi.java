@@ -70,6 +70,10 @@ public class CharmAi extends SpellAbilityAi {
                     : chooseOptionsAi(sa, choices, ai, timingRight, num, min);
         }
 
+        if (chosenList.isEmpty() && !choiceForOpp) {
+            // commander-agents ai-cards 3: modes that repeat (Mystic Confluence) or a last mode with no targets (Profane Command)
+            chosenList = CommanderCardsAi.charmModes(ai, sa, choices, num, min);
+        }
         if (chosenList.isEmpty()) {
             if (timingRight) {
                 // Set minimum choices for triggers where chooseMultipleOptionsAi() returns null
