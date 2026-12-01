@@ -27,3 +27,103 @@ Rakdos Charm
 Toxic Deluge
 Tragic Arrogance
 Windfall
+# Batch 3 (2026-12-01): passing as taught, Flat Monte Carlo off. Master Warcraft is not taught (Kevin decides).
+Abundance
+Aeon Engine
+Aether Snap
+Aethermage's Touch
+Bane of the Living
+Barter in Blood
+Bathe in Light
+Benevolent Offering
+Biomass Mutation
+Black Sun's Zenith
+Blast Zone
+Bosh, Iron Golem
+Call the Coppercoats
+Cataclysmic Gearhulk
+Cauldron of Souls
+Cave of Temptation
+Chainer, Nightmare Adept
+Champion of Stray Souls
+Chromatic Sphere
+Chromatic Star
+Chromeshell Crab
+Cleansing Beam
+Collective Voyage
+Command the Dreadhorde
+Commune with Lava
+Confiscation Coup
+Conjurer's Closet
+Cream of the Crop
+Crucible of the Spirit Dragon
+Crypt of Agadeem
+Crystal Vein
+Curse of Chaos
+Dakmor Salvage
+Daretti, Scrap Savant
+Dauntless Escort
+Dawnglare Invoker
+Deadly Tempest
+Desolation Giant
+Devoted Druid
+Disallow
+Disaster Radius
+Disciple of Bolas
+Divine Reckoning
+Djinn of Infinite Deceits
+Domineering Will
+Dreadship Reef
+Eater of Hope
+Epic Experiment
+Epiphany Storm
+Esix, Fractal Bloom
+Fire Covenant
+Flickerform
+Fresh Meat
+Gaze of Granite
+Ghave, Guru of Spores
+Ghoulcaller Gisa
+Gideon Jura
+Goblin Bombardment
+Goblin Welder
+Greater Good
+Hull Breach
+Hunter's Insight
+Illusionist's Gambit
+Izzet Chemister
+Jolrael, Mwonvuli Recluse
+Kenrith's Transformation
+Magus of the Wheel
+Minds Aglow
+Mirage Mirror
+Misleading Signpost
+Molten Slagheap
+Mystic Confluence
+Nightmare Unmaking
+Nullmage Shepherd
+Nyx Weaver
+Oblivion Stone
+Pact of the Serpent
+Past in Flames
+Perpetual Timepiece
+Phyrexia's Core
+Phyrexian Delver
+Phyrexian Reclamation
+Prismatic Lens
+Profane Command
+Reins of Power
+Saltcrusted Steppe
+Selvala, Explorer Returned
+Strionic Resonator
+Swan Song
+Sylvan Offering
+Synthetic Destiny
+Thespian's Stage
+Throes of Chaos
+Timely Ward
+Tower Defense
+Treacherous Terrain
+Utopia Sprawl
+Wave of Reckoning
+Wild Ricochet
