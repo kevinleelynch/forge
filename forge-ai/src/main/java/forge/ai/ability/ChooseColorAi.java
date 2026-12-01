@@ -86,7 +86,8 @@ public class ChooseColorAi extends SpellAbilityAi {
 
     @Override
     protected AiAbilityDecision doTriggerNoCost(Player ai, SpellAbility sa, boolean mandatory) {
-        if (mandatory) {
+        // commander-agents ai-cards 3: a color it chooses for itself is never harmful (Utopia Sprawl enters)
+        if (mandatory || CommanderCardsAi.ownColorChoice(sa)) {
             return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
         }
         return canPlay(ai, sa);

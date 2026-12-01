@@ -48,6 +48,12 @@ public class PermanentAi extends SpellAbilityAi {
     protected AiAbilityDecision checkApiLogic(final Player ai, final SpellAbility sa) {
         final Card source = sa.getHostCard();
 
+        // commander-agents ai-cards 3: an enters wipe that costs it more than the opponents (Desolation Giant, Cataclysmic Gearhulk)
+        final AiAbilityDecision wipe = CommanderCardsAi.enterWipe(ai, sa);
+        if (wipe != null) {
+            return wipe;
+        }
+
         // check on legendary
         if (!source.ignoreLegendRule() && ai.isCardInPlay(source.getName())) {
             // TODO check the risk we'd lose the effect with bad timing

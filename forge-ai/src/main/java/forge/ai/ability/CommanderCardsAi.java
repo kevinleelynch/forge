@@ -264,6 +264,120 @@ public final class CommanderCardsAi {
                 || ComputerUtilCard.evaluateCreature(c, true, false) + (c.isToken() ? 20 : 0) > worth);
     }
 
+    /**
+     * "As this enters, choose a color" with no AILogic (Utopia Sprawl): Forge's enters check asked ChooseColorAi, which
+     * has no answer without AILogic, so the AI never cast the card. Choosing a color for itself harms nothing; the card's
+     * other parts are judged as before.
+     */
+    public static boolean ownColorChoice(final SpellAbility sa) {
+        return sa.getApi() == ApiType.ChooseColor && !sa.hasParam("AILogic")
+                && "You".equals(sa.getParamOrDefault("Defined", "You"));
+    }
+
+    /** How much more an enters wipe may cost it than the opponents and still be cast (about a 2/2's worth). */
+    static final int ENTER_WIPE_SLACK = 160;
+
+    /** A permanent's worth for weighing a wipe: Forge's creature value, or about a 2/2's per mana for others. */
+    static int worth(final Card c) {
+        return c.isCreature() ? ComputerUtilCard.evaluateCreature(c) : 60 + 30 * c.getCMC();
+    }
+
+    /**
+     * A permanent whose enters trigger destroys or sacrifices broadly (Desolation Giant: all its other creatures, or
+     * kicked all other creatures; Cataclysmic Gearhulk: each player keeps one of each permanent type): Forge's AI cast
+     * them without weighing it. Holds when it would lose ENTER_WIPE_SLACK more than all opponents together; a kicker
+     * counts as paid when it can pay it too. Null for other permanents, or to let Forge decide when the wipe is fine.
+     */
+    public static AiAbilityDecision enterWipe(final Player ai, final SpellAbility sa) {
+        final Card host = sa.getHostCard();
+        if (host == null || !sa.isSpell()) {
+            return null;
+        }
+        final boolean kickable = canPayKicker(ai, sa);
+        boolean found = false;
+        int mine = 0;
+        int theirs = 0;
+        for (final forge.game.trigger.Trigger t : host.getTriggers()) {
+            if (t.getMode() != forge.game.trigger.TriggerType.ChangesZone || !"Battlefield".equals(t.getParam("Destination"))
+                    || !"Card.Self".equals(t.getParam("ValidCard"))) {
+                continue;
+            }
+            for (SpellAbility s = t.ensureAbility(); s != null; s = s.getSubAbility()) {
+                final String condition = s.getParamOrDefault("ConditionPresent", "");
+                if (condition.contains("kicked") && condition.contains("!kicked") == kickable) {
+                    continue;
+                }
+                if (s.getApi() == ApiType.DestroyAll && s.hasParam("ValidCards")) {
+                    found = true;
+                    for (final Card c : CardLists.getValidCards(ai.getGame().getCardsIn(ZoneType.Battlefield),
+                            s.getParam("ValidCards"), ai, host, s)) {
+                        if (c.getController().equals(ai)) {
+                            mine += worth(c);
+                        } else if (c.getController().isOpponentOf(ai)) {
+                            theirs += worth(c);
+                        }
+                    }
+                } else if (s.getApi() == ApiType.ChooseCard && s.hasParam("ChooseEach") && s.getSubAbility() != null
+                        && s.getSubAbility().getApi() == ApiType.SacrificeAll) {
+                    found = true;
+                    final String[] kinds = s.getParam("ChooseEach").split(" & ");
+                    for (final Player p : ai.getGame().getPlayers()) {
+                        final int lost = lostKeepingOne(p, kinds);
+                        if (p.equals(ai)) {
+                            mine += lost;
+                        } else if (p.isOpponentOf(ai)) {
+                            theirs += lost;
+                        }
+                    }
+                }
+            }
+        }
+        if (!found || mine - theirs <= ENTER_WIPE_SLACK) {
+            return null;
+        }
+        return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+    }
+
+    /** What a player loses when it keeps its best nonland permanent of each kind and sacrifices the rest. */
+    private static int lostKeepingOne(final Player p, final String[] kinds) {
+        final CardCollection all = CardLists.filter(p.getCardsIn(ZoneType.Battlefield), c -> !c.isLand());
+        final CardCollection kept = new CardCollection();
+        for (final String kind : kinds) {
+            Card best = null;
+            for (final Card c : all) {
+                if (!kept.contains(c) && c.getType().hasStringType(kind.trim()) && (best == null || worth(c) > worth(best))) {
+                    best = c;
+                }
+            }
+            if (best != null) {
+                kept.add(best);
+            }
+        }
+        int lost = 0;
+        for (final Card c : all) {
+            if (!kept.contains(c)) {
+                lost += worth(c);
+            }
+        }
+        return lost;
+    }
+
+    /** Whether it can pay the spell's cost with its kicker added. */
+    private static boolean canPayKicker(final Player ai, final SpellAbility sa) {
+        for (final forge.game.keyword.KeywordInterface ki : sa.getHostCard().getKeywords(forge.game.keyword.Keyword.KICKER)) {
+            final forge.game.cost.Cost kicker = new forge.game.cost.Cost(ki.getOriginal().split(":")[1], false);
+            if (!kicker.hasManaCost() || sa.getPayCosts() == null) {
+                continue;
+            }
+            final forge.card.mana.ManaCost total = forge.card.mana.ManaCost.combine(sa.getPayCosts().getTotalMana(),
+                    kicker.getTotalMana());
+            if (forge.ai.ComputerUtilMana.canPayManaCost(new forge.game.mana.ManaCostBeingPaid(total), sa, ai, false)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** Damage the opponents must take from "each creature deals damage to its controller" for it to be worth a card. */
     static final int HIT_AT_LEAST = 4;
     /** How many more nonland permanents the opponents must lose than it does, for "keep one of each kind" to be worth it. */
