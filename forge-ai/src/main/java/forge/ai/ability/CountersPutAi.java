@@ -126,6 +126,11 @@ public class CountersPutAi extends CountersAi {
 
     @Override
     protected AiAbilityDecision checkApiLogic(Player ai, final SpellAbility sa) {
+        // commander-agents ai-cards 3: energy, then pay it to take a permanent (Confiscation Coup)
+        final AiAbilityDecision taught = CommanderCardsAi.energyTheft(ai, sa);
+        if (taught != null) {
+            return taught;
+        }
         // AI needs to be expanded, since this function can be pretty complex
         // based on what the expected targets could be
         final Cost abCost = sa.getPayCosts();

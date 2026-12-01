@@ -690,6 +690,172 @@ public final class CommanderCardsAi {
                 : new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
     }
 
+    /**
+     * "You get four energy, then may pay energy equal to target artifact or creature's mana value to gain control of
+     * it" (Confiscation Coup): CountersPutAi saw only energy for itself. Targets the opponents' best artifact or creature
+     * the energy pays for. Null for other counters.
+     */
+    public static AiAbilityDecision energyTheft(final Player ai, final SpellAbility sa) {
+        final SpellAbility take = sa.getSubAbility();
+        if (sa.getApi() != ApiType.PutCounter || !"ENERGY".equals(sa.getParam("CounterType")) || take == null
+                || take.getApi() != ApiType.GainControl || !take.usesTargeting()) {
+            return null;
+        }
+        final int energy = ai.getCounters(forge.game.card.CounterEnumType.ENERGY)
+                + forge.game.ability.AbilityUtils.calculateAmount(sa.getHostCard(), sa.getParamOrDefault("CounterNum", "0"), sa);
+        take.setActivatingPlayer(ai);
+        Card best = null;
+        for (final Card c : ai.getGame().getCardsIn(ZoneType.Battlefield)) {
+            if (c.getController().isOpponentOf(ai) && c.getCMC() <= energy && take.canTarget(c)
+                    && (best == null || worth(c) > worth(best))) {
+                best = c;
+            }
+        }
+        if (best == null) {
+            return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+        }
+        take.resetTargets();
+        take.getTargets().add(best);
+        return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+    }
+
+    /** "A token for each creature the target players control": the count waits for the targets. */
+    public static boolean countsTargetedPlayersCreatures(final SpellAbility sa) {
+        return sa.getApi() == ApiType.Token && sa.usesTargeting() && sa.hasParam("TokenAmount") && sa.getHostCard() != null
+                && sa.getHostCard().getSVar(sa.getParam("TokenAmount")).contains("TargetedPlayerCtrl");
+    }
+
+    /** Tokens a spell must make to be worth casting. */
+    static final int TOKENS_AT_LEAST = 2;
+
+    /**
+     * "A token for each creature the target opponents control" (Call the Coppercoats, strive): TokenAi counted none
+     * before choosing targets. Targets the opponent with the most creatures, when that makes TOKENS_AT_LEAST. Null for
+     * other tokens.
+     */
+    public static AiAbilityDecision tokensPerOpposingCreature(final Player ai, final SpellAbility sa) {
+        if (!countsTargetedPlayersCreatures(sa)) {
+            return null;
+        }
+        Player best = null;
+        for (final Player p : ai.getOpponents()) {
+            if (sa.canTarget(p) && (best == null || p.getCreaturesInPlay().size() > best.getCreaturesInPlay().size())) {
+                best = p;
+            }
+        }
+        if (best == null || best.getCreaturesInPlay().size() < TOKENS_AT_LEAST) {
+            return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+        }
+        sa.resetTargets();
+        sa.getTargets().add(best);
+        return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+    }
+
+    /**
+     * Damage Forge's DamageDealAi misjudged. Radiance (Cleansing Beam: 2 to the target and each creature sharing a color
+     * with it): it chose the target alone, burning its own creatures of that color too; now the target whose shared
+     * colors kill MARGIN more of the opponents' creatures than its own. Damage paid in life and divided (Fire Covenant):
+     * it never cast it; now the opponents' best creatures, each given its toughness, while the life keeps LIFE_KEPT.
+     * Null for other damage.
+     */
+    public static AiAbilityDecision taughtDamage(final Player ai, final SpellAbility sa) {
+        if (sa.getApi() != ApiType.DealDamage || !sa.usesTargeting()) {
+            return null;
+        }
+        if ("True".equals(sa.getParam("Radiance"))) {
+            final int dmg = forge.game.ability.AbilityUtils.calculateAmount(sa.getHostCard(), sa.getParamOrDefault("NumDmg", "0"), sa);
+            Card best = null;
+            int bestGain = Integer.MIN_VALUE;
+            for (final Card t : ai.getGame().getCardsIn(ZoneType.Battlefield)) {
+                if (!t.isCreature() || !sa.canTarget(t) || !t.getController().isOpponentOf(ai)) {
+                    continue;
+                }
+                int mine = 0;
+                int theirs = 0;
+                for (final Card c : ai.getGame().getCardsIn(ZoneType.Battlefield)) {
+                    if (!c.isCreature() || (!c.equals(t) && !c.getColor().sharesColorWith(t.getColor()))
+                            || c.getNetToughness() - c.getDamage() > dmg) {
+                        continue;
+                    }
+                    if (c.getController().equals(ai)) {
+                        mine += worth(c);
+                    } else if (c.getController().isOpponentOf(ai)) {
+                        theirs += worth(c);
+                    }
+                }
+                if (theirs - mine > bestGain) {
+                    bestGain = theirs - mine;
+                    best = t;
+                }
+            }
+            if (best == null || bestGain < MARGIN) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+            }
+            sa.resetTargets();
+            sa.getTargets().add(best);
+            return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+        }
+        if (sa.hasParam("DividedAsYouChoose") && sa.getPayCosts() != null && paysLifeX(sa)) {
+            final CardCollection theirs = CardLists.filter(ai.getGame().getCardsIn(ZoneType.Battlefield),
+                    c -> c.isCreature() && c.getController().isOpponentOf(ai) && sa.canTarget(c));
+            theirs.sort((a, b) -> Integer.compare(worth(b), worth(a)));
+            int life = ai.getLife() - LIFE_KEPT;
+            int x = 0;
+            int gain = 0;
+            sa.resetTargets();
+            for (final Card c : theirs) {
+                final int need = Math.max(1, c.getNetToughness() - c.getDamage());
+                if (need <= life && sa.canAddMoreTarget()) {
+                    sa.getTargets().add(c);
+                    sa.addDividedAllocation(c, need);
+                    life -= need;
+                    x += need;
+                    gain += worth(c);
+                }
+            }
+            if (x == 0 || gain < MARGIN) {
+                sa.resetTargets();
+                return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+            }
+            sa.setXManaCostPaid(x);
+            return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+        }
+        return null;
+    }
+
+    /** Instants and sorceries its graveyard must hold for flashback to all of them to be worth a card. */
+    static final int FLASHBACK_AT_LEAST = 2;
+
+    /**
+     * PumpAll shapes Forge's PumpAllAi did not value. Flashback for the instants and sorceries in its graveyard (Past in
+     * Flames): casts with FLASHBACK_AT_LEAST of them there. +0/+N and reach for its creatures (Tower Defense): casts
+     * when an opponent attacks it with a flier and it has an untapped creature that cannot block one now. Null for
+     * other pumps.
+     */
+    public static AiAbilityDecision taughtPumpAll(final Player ai, final SpellAbility sa) {
+        if (sa.getApi() != ApiType.PumpAll) {
+            return null;
+        }
+        final String kw = sa.getParamOrDefault("KW", "");
+        if (kw.contains("Flashback") && "Graveyard".equals(sa.getParam("PumpZone"))) {
+            final int spells = CardLists.filter(ai.getCardsIn(ZoneType.Graveyard), c -> c.isInstant() || c.isSorcery()).size();
+            return spells >= FLASHBACK_AT_LEAST ? new AiAbilityDecision(100, AiPlayDecision.WillPlay)
+                    : new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+        }
+        if (kw.contains("Reach") && "Creature.YouCtrl".equals(sa.getParam("ValidCards"))) {
+            final forge.game.combat.Combat combat = ai.getGame().getCombat();
+            if (combat == null || combat.getAttackingPlayer() == null || !combat.getAttackingPlayer().isOpponentOf(ai)) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+            }
+            final boolean flier = combat.getAttackersOf(ai).anyMatch(c -> c.hasKeyword(forge.game.keyword.Keyword.FLYING));
+            final boolean grounded = ai.getCreaturesInPlay().anyMatch(c -> c.isUntapped()
+                    && !c.hasKeyword(forge.game.keyword.Keyword.FLYING) && !c.hasKeyword(forge.game.keyword.Keyword.REACH));
+            return flier && grounded ? new AiAbilityDecision(100, AiPlayDecision.WillPlay)
+                    : new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+        }
+        return null;
+    }
+
     /** How much more an enters wipe may cost it than the opponents and still be cast (about a 2/2's worth). */
     static final int ENTER_WIPE_SLACK = 160;
 
