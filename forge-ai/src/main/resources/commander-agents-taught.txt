@@ -103,3 +103,31 @@ Treacherous Terrain
 Utopia Sprawl
 Wave of Reckoning
 Wild Ricochet
+# Batch 4 (2026-12-01): passing as taught, Flat Monte Carlo off; each one's flag removed with it.
+Acorn Catapult
+Act of Authority
+Aeon Chronicler
+Alliance of Arms
+Armor of Thorns
+Blood Rites
+Cabal Coffers
+Collective Voyage
+Commune with Lava
+Crucible of the Spirit Dragon
+Daretti, Scrap Savant
+Epic Experiment
+Harsh Mercy
+Kiora's Follower
+Minds Aglow
+Patron of the Nezumi
+Peel from Reality
+Riot Control
+Shielded by Faith
+Skeletal Scrying
+Springleaf Drum
+Strategic Planning
+Surveyor's Scope
+Sword of the Paruns
+Sylvan Offering
+Syr Elenora, the Discerning
+Zombie Infestation
