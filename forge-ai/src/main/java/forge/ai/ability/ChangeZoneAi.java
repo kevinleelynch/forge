@@ -1152,6 +1152,9 @@ public class ChangeZoneAi extends SpellAbilityAi {
         // the Unless cost (for example, Erratic Portal)
         list.removeAll(getSafeTargetsIfUnlessCostPaid(ai, sa, list));
 
+        // commander-agents ai-cards 2: no target that only becomes the token it is replaced with (Curse of the Swine)
+        list = CommanderCardsAi.worthReplacing(ai, sa, list);
+
         // X was sized against every legal target, but the list has since been narrowed to the ones
         // the AI actually wants - usually just the opponents' permanents. Bring X down to match
         // before the check below, otherwise controlling a single targetable permanent of its own is
