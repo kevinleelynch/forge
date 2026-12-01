@@ -1153,7 +1153,11 @@ public class ChangeZoneAi extends SpellAbilityAi {
         list.removeAll(getSafeTargetsIfUnlessCostPaid(ai, sa, list));
 
         // commander-agents ai-cards 2: no target that only becomes the token it is replaced with (Curse of the Swine)
+        final int beforeWorth = list.size();
         list = CommanderCardsAi.worthReplacing(ai, sa, list);
+        if (!mandatory && beforeWorth > 0 && list.isEmpty()) {
+            return false; // final review: an X of 0 would cast it for nothing
+        }
 
         // X was sized against every legal target, but the list has since been narrowed to the ones
         // the AI actually wants - usually just the opponents' permanents. Bring X down to match

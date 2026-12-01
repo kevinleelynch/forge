@@ -91,7 +91,10 @@ public final class CommanderCardsAi {
         for (final Card c : unblocked) {
             now += Math.max(0, c.getNetCombatDamage());
         }
-        if (x * unblocked.size() - now < PUMP_GAIN) {
+        // X/X also sets its blocked attackers: none of them may shrink (final review: a blocked commander could die).
+        final boolean shrinksBlocked = combat.getAttackers().anyMatch(c -> c.getController().equals(ai)
+                && combat.isBlocked(c) && (x < c.getNetPower() || x < c.getNetToughness()));
+        if (shrinksBlocked || x * unblocked.size() - now < PUMP_GAIN) {
             sa.getRootAbility().setXManaCostPaid(null);
             return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
         }
@@ -134,11 +137,15 @@ public final class CommanderCardsAi {
      */
     public static Boolean drawCountedFromTarget(final Player ai, final SpellAbility sa) {
         final Card source = sa.getHostCard();
-        if (source == null || !sa.usesTargeting() || !sa.hasParam("NumCards")
+        // Only when the drawer is fixed and the target only counts (final review: in Eldritch Pact or Peer into the
+        // Abyss the targeted player draws, which stays Forge's own choice).
+        if (source == null || !sa.usesTargeting() || !sa.hasParam("NumCards") || !sa.hasParam("Defined")
+                || sa.getParam("Defined").startsWith("Targeted")
                 || !source.getSVar(sa.getParam("NumCards")).startsWith("TargetedPlayer$")) {
             return null;
         }
-        final boolean costsLife = sa.findSubAbilityByType(ApiType.LoseLife) != null;
+        final SpellAbility loseLife = sa.findSubAbilityByType(ApiType.LoseLife);
+        final boolean costsLife = loseLife != null && sa.getParam("Defined").equals(loseLife.getParam("Defined"));
         final int library = ai.getCardsIn(ZoneType.Library).size();
         Player best = null;
         int bestN = -1;
@@ -186,7 +193,11 @@ public final class CommanderCardsAi {
         if (creature == null || taker == null || !taker.isOpponentOf(ai)) {
             return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
         }
-        final boolean usable = creature.getSpellAbilities().anyMatch(s -> s.isAbility() && !s.isManaAbility());
+        // Its printed static and triggered abilities work for the borrower too (final review: a lord pumps the
+        // borrower's attackers, Elesh Norn shrinks its own creatures): only keywords and mana abilities are lent.
+        final boolean usable = creature.getSpellAbilities().anyMatch(s -> s.isAbility() && !s.isManaAbility())
+                || creature.getStaticAbilities().anyMatch(s -> s.getKeyword() == null)
+                || creature.getTriggers().anyMatch(t -> t.getKeyword() == null);
         final boolean someoneElse = taker.getOpponents().anyMatch(p -> !p.equals(ai) && p.isInGame());
         return usable || !someoneElse ? new AiAbilityDecision(0, AiPlayDecision.CantPlayAi)
                 : new AiAbilityDecision(100, AiPlayDecision.WillPlay);
