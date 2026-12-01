@@ -1,0 +1,2 @@
+# commander-agents ai-cards: cards flagged AI:RemoveDeck:All that Forge's AI now plays on its own logic, one a line.
+# A card joins only when its AI exam passes (commander-agents src/test/resources/ai-exams). See forge.ai.TaughtCards.

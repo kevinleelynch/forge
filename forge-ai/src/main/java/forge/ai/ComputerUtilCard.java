@@ -2310,7 +2310,8 @@ public class ComputerUtilCard {
     // Determine if the AI has an AI:RemoveDeck:All or an AI:RemoveDeck:Random hint specified.
     // Includes a NPE guard on getRules() which might otherwise be tripped on some cards (e.g. tokens).
     public static boolean isCardRemAIDeck(final Card card) {
-        return card.getRules() != null && card.getRules().getAiHints().getRemAIDecks();
+        // commander-agents ai-cards: a card our fork has taught the AI (TaughtCards) is played on its own logic again
+        return card.getRules() != null && card.getRules().getAiHints().getRemAIDecks() && !TaughtCards.taught(card.getName());
     }
 
     public static boolean isCardRemRandomDeck(final Card card) {
