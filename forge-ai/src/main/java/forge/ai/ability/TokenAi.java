@@ -45,7 +45,7 @@ public class TokenAi extends SpellAbilityAi {
     @Override
     protected boolean checkPhaseRestrictions(final Player ai, final SpellAbility sa, final PhaseHandler ph) {
         // commander-agents ai-cards 3: the count needs the targets, chosen in checkApiLogic (Call the Coppercoats)
-        if (CommanderCardsAi.countsTargetedPlayersCreatures(sa)) {
+        if (CommanderCardsAi.countsTargetedPlayersCreatures(sa) || CommanderCardsAi.countsSacrificed(sa)) {
             return true;
         }
         final Card source = sa.getHostCard();
@@ -136,6 +136,11 @@ public class TokenAi extends SpellAbilityAi {
 
     @Override
     protected AiAbilityDecision checkApiLogic(final Player ai, final SpellAbility sa) {
+        // commander-agents ai-cards 3: tokens for a sacrificed creature's power (Ghoulcaller Gisa)
+        final AiAbilityDecision sacrificed = CommanderCardsAi.sacrificeFor(ai, sa);
+        if (sacrificed != null) {
+            return sacrificed;
+        }
         // commander-agents ai-cards 3: a token for each creature the target opponents control (Call the Coppercoats)
         final AiAbilityDecision taught = CommanderCardsAi.tokensPerOpposingCreature(ai, sa);
         if (taught != null) {

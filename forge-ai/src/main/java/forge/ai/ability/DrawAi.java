@@ -42,6 +42,11 @@ public class DrawAi extends SpellAbilityAi {
      */
     @Override
     protected AiAbilityDecision checkApiLogic(Player ai, SpellAbility sa) {
+        // commander-agents ai-cards 3: draw for a sacrificed creature's power (Greater Good)
+        final AiAbilityDecision taught = CommanderCardsAi.sacrificeFor(ai, sa);
+        if (taught != null) {
+            return taught;
+        }
         Card hostCard = sa.getHostCard();
         PhaseHandler ph = ai.getGame().getPhaseHandler();
         boolean aboutToBeMyTurn = ph.isPlayerNextTurn(ai) && ph.is(PhaseType.END_OF_TURN);

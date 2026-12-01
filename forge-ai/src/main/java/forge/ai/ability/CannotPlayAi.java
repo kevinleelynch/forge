@@ -26,6 +26,10 @@ public class CannotPlayAi extends SpellAbilityAi {
      */
     @Override
     public AiAbilityDecision chkDrawback(Player aiPlayer, SpellAbility sa) {
+        // commander-agents ai-cards 3: removing the fate counters after Oblivion Stone's wipe, weighed with the wipe
+        if (CommanderCardsAi.cleanupAfterWipe(sa)) {
+            return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+        }
         return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
     }
 }
