@@ -192,6 +192,39 @@ public final class CommanderCardsAi {
                 : new AiAbilityDecision(100, AiPlayDecision.WillPlay);
     }
 
+    /** Effects whose copy would only repeat what happens to everyone, so copying them gains nothing. */
+    private static final java.util.Set<ApiType> NOT_WORTH_COPYING = java.util.EnumSet.of(ApiType.DestroyAll,
+            ApiType.DamageAll, ApiType.ChangeZoneAll, ApiType.SacrificeAll, ApiType.PumpAll);
+
+    /**
+     * "Copy target instant or sorcery spell" from a trigger (Dualcaster Mage enters): Forge's AI said yes to the
+     * mandatory trigger without choosing a target, so it went nowhere. Targets the spell on the stack worth the most
+     * to copy: one that draws, removes, deals damage or otherwise acts on a target that a copy can aim again, the
+     * highest mana value first; not an effect on everything (a second wipe adds nothing). Null for other abilities.
+     */
+    public static AiAbilityDecision copyTargetSpell(final Player ai, final SpellAbility sa, final boolean mandatory) {
+        if (sa.getApi() != ApiType.CopySpellAbility || !sa.usesTargeting() || !"Spell".equals(sa.getParam("TargetType"))) {
+            return null;
+        }
+        SpellAbility best = null;
+        for (final forge.game.spellability.SpellAbilityStackInstance si : ai.getGame().getStack()) {
+            final SpellAbility s = si.getSpellAbility();
+            if (!s.isSpell() || !sa.canTargetSpellAbility(s) || NOT_WORTH_COPYING.contains(s.getApi())) {
+                continue;
+            }
+            if (best == null || s.getHostCard().getCMC() > best.getHostCard().getCMC()) {
+                best = s;
+            }
+        }
+        sa.resetTargets();
+        if (best == null) {
+            return mandatory ? new AiAbilityDecision(100, AiPlayDecision.WillPlay)
+                    : new AiAbilityDecision(0, AiPlayDecision.TargetingFailed);
+        }
+        sa.getTargets().add(best);
+        return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+    }
+
     /** Damage the opponents must take from "each creature deals damage to its controller" for it to be worth a card. */
     static final int HIT_AT_LEAST = 4;
     /** How many more nonland permanents the opponents must lose than it does, for "keep one of each kind" to be worth it. */

@@ -117,6 +117,12 @@ public class CopySpellAbilityAi extends SpellAbilityAi {
         // the AI should not miss mandatory activations (e.g. Precursor Golem trigger)
         String logic = sa.getParamOrDefault("AILogic", "");
 
+        // commander-agents ai-cards 2: "copy target instant or sorcery spell" picks the spell (Dualcaster Mage)
+        final AiAbilityDecision copy = CommanderCardsAi.copyTargetSpell(aiPlayer, sa, mandatory);
+        if (copy != null) {
+            return copy;
+        }
+
         if (mandatory) {
             return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
         }
