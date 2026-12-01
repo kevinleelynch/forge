@@ -274,6 +274,219 @@ public final class CommanderCardsAi {
                 && "You".equals(sa.getParamOrDefault("Defined", "You"));
     }
 
+    /**
+     * Modes of a modal spell that Forge's CharmAi could not fill: modes that may repeat (Mystic Confluence: with nothing
+     * to counter or bounce it drew no cards, as CharmAi does not repeat), and a last required mode that may have no
+     * targets (Profane Command: "up to X creatures gain fear" with none chosen, next to the life loss that matters).
+     * Repeats only modes that take no target, since a second counter or bounce on the same target does nothing. An
+     * empty list when even that does not reach the modes required.
+     */
+    public static java.util.List<forge.game.spellability.AbilitySub> charmModes(final Player ai, final SpellAbility sa,
+            final java.util.List<forge.game.spellability.AbilitySub> choices, final int num, final int min) {
+        final java.util.List<forge.game.spellability.AbilitySub> chosen = new java.util.ArrayList<>();
+        if (sa.costHasManaX()) {
+            sa.setXManaCostPaid(null);
+        }
+        for (final forge.game.spellability.AbilitySub sub : choices) {
+            sub.setActivatingPlayer(ai);
+            if (chosen.size() < num && forge.ai.SpellApiToAi.Converter.get(sub).canPlayWithSubs(ai, sub).willingToPlay()) {
+                chosen.add(sub);
+            }
+        }
+        sa.setSubAbility(null);
+        if (chosen.isEmpty()) {
+            return new java.util.ArrayList<>();
+        }
+        if (sa.hasParam("CanRepeatModes")) {
+            for (final forge.game.spellability.AbilitySub good : new java.util.ArrayList<>(chosen)) {
+                while (!good.usesTargeting() && chosen.size() < num) {
+                    chosen.add(good);
+                }
+            }
+        }
+        for (final forge.game.spellability.AbilitySub sub : choices) {
+            if (chosen.size() < min && !chosen.contains(sub) && "0".equals(sub.getParam("TargetMin"))) {
+                chosen.add(sub);
+            }
+        }
+        return chosen.size() >= min ? chosen : new java.util.ArrayList<>();
+    }
+
+    /**
+     * A spell whose own effect is an empty pump, there only to carry cascade (Throes of Chaos): PumpAi found nothing to
+     * pump and never cast it, so the cascade never happened.
+     */
+    public static boolean cascadeOnly(final SpellAbility sa) {
+        return sa.isSpell() && sa.getApi() == ApiType.Pump && sa.getHostCard() != null
+                && sa.getHostCard().hasKeyword(forge.game.keyword.Keyword.CASCADE) && !sa.usesTargeting()
+                && !sa.hasParam("Defined") && !sa.hasParam("NumAtt") && !sa.hasParam("NumDef") && !sa.hasParam("KW")
+                && sa.getSubAbility() == null;
+    }
+
+    /**
+     * "Choose a creature type; target player draws X and loses X life, X its creatures of that type" (Pact of the
+     * Serpent): ChooseTypeAi had no logic without AILogic. Draws itself when its most common creature type counts at
+     * least two and the life lost keeps DRAW_LIFE_KEPT. Null for other type choices.
+     */
+    public static AiAbilityDecision typeCountedDraw(final Player ai, final SpellAbility sa) {
+        final SpellAbility draw = sa.getSubAbility();
+        if (sa.getApi() != ApiType.ChooseType || !"Creature".equals(sa.getParam("Type")) || draw == null
+                || draw.getApi() != ApiType.Draw || !draw.usesTargeting() || !draw.hasParam("NumCards")
+                || !sa.getHostCard().getSVar(draw.getParam("NumCards")).contains("ChosenType")) {
+            return null;
+        }
+        final java.util.Map<String, Integer> count = new java.util.HashMap<>();
+        for (final Card c : ai.getCreaturesInPlay()) {
+            for (final String type : c.getType().getCreatureTypes()) {
+                count.merge(type, 1, Integer::sum);
+            }
+        }
+        final int n = count.values().stream().max(Integer::compare).orElse(0);
+        if (n < 2 || ai.getLife() - n < DRAW_LIFE_KEPT || n >= ai.getCardsIn(ZoneType.Library).size() || !draw.canTarget(ai)) {
+            return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+        }
+        draw.resetTargets();
+        draw.getTargets().add(ai);
+        return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+    }
+
+    /** What the creatures bought back from graveyards must be worth at least (about a good four drop). */
+    static final int REANIMATE_WORTH = 250;
+
+    /**
+     * "Choose creature and planeswalker cards in graveyards; you take damage equal to their mana values; put them onto
+     * the battlefield" (Command the Dreadhorde): ChooseCardAi did not know the shape. Takes the best cards first while
+     * the damage keeps LIFE_KEPT life, and casts when they are worth REANIMATE_WORTH. Null for other card choices.
+     */
+    public static AiAbilityDecision reanimateForLife(final Player ai, final SpellAbility sa) {
+        final SpellAbility damage = sa.getSubAbility();
+        final SpellAbility back = damage == null ? null : damage.getSubAbility();
+        if (sa.getApi() != ApiType.ChooseCard || !sa.usesTargeting() || !"Graveyard".equals(sa.getParam("TgtZone"))
+                || damage == null || damage.getApi() != ApiType.DealDamage || !"You".equals(damage.getParam("Defined"))
+                || back == null || back.getApi() != ApiType.ChangeZone || !"Battlefield".equals(back.getParam("Destination"))) {
+            return null;
+        }
+        final CardCollection cards = new CardCollection();
+        for (final Card c : ai.getGame().getCardsIn(ZoneType.Graveyard)) {
+            if (sa.canTarget(c)) {
+                cards.add(c);
+            }
+        }
+        cards.sort((a, b) -> Integer.compare(worth(b), worth(a)));
+        sa.resetTargets();
+        int life = ai.getLife() - LIFE_KEPT;
+        int total = 0;
+        for (final Card c : cards) {
+            if (c.getCMC() <= life && sa.canAddMoreTarget()) {
+                sa.getTargets().add(c);
+                life -= c.getCMC();
+                total += worth(c);
+            }
+        }
+        if (total < REANIMATE_WORTH) {
+            sa.resetTargets();
+            return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+        }
+        return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+    }
+
+    /**
+     * "New targets for target instant or sorcery spell, then copy it" (Wild Ricochet): ChangeTargetsAi had no logic for
+     * an opponent's spell. Targets the opponent's spell worth the most to copy, as copyTargetSpell; Forge's AI chooses
+     * the new targets when it resolves. Null for other target changes.
+     */
+    public static AiAbilityDecision turnAndCopy(final Player ai, final SpellAbility sa) {
+        final SpellAbility copy = sa.getSubAbility();
+        if (sa.getApi() != ApiType.ChangeTargets || !sa.usesTargeting() || copy == null
+                || copy.getApi() != ApiType.CopySpellAbility) {
+            return null;
+        }
+        SpellAbility best = null;
+        for (final forge.game.spellability.SpellAbilityStackInstance si : ai.getGame().getStack()) {
+            final SpellAbility s = si.getSpellAbility();
+            if (s.isSpell() && s.getActivatingPlayer() != null && s.getActivatingPlayer().isOpponentOf(ai)
+                    && sa.canTargetSpellAbility(s) && !NOT_WORTH_COPYING.contains(s.getApi())
+                    && (best == null || s.getHostCard().getCMC() > best.getHostCard().getCMC())) {
+                best = s;
+            }
+        }
+        sa.resetTargets();
+        if (best == null) {
+            return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+        }
+        sa.getTargets().add(best);
+        return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+    }
+
+    /** The copy half of turnAndCopy: "then copy that spell" copies what its parent retargeted (Wild Ricochet). */
+    public static boolean copiesRetargetedSpell(final SpellAbility sa) {
+        return sa.getApi() == ApiType.CopySpellAbility && "Targeted".equals(sa.getParam("Defined"))
+                && sa.getParent() != null && sa.getParent().getApi() == ApiType.ChangeTargets;
+    }
+
+    /** Combat damage coming at it that is worth a card to send elsewhere. */
+    static final int SEND_AWAY_DAMAGE = 5;
+
+    /**
+     * "Remove all attacking creatures from combat; they attack again, but not you" (Illusionist's Gambit): Forge's AI
+     * never cast it. In an opponent's declare blockers step, when the creatures attacking it would deal at least
+     * SEND_AWAY_DAMAGE, or all of its life. Null for other removals from combat (Gideon Jura's stays Forge's).
+     */
+    public static AiAbilityDecision sendAttackElsewhere(final Player ai, final SpellAbility sa) {
+        if (sa.getApi() != ApiType.RemoveFromCombat || !"Valid Creature.attacking".equals(sa.getParam("Defined"))) {
+            return null;
+        }
+        final forge.game.combat.Combat combat = ai.getGame().getCombat();
+        if (combat == null || combat.getAttackingPlayer() == null || !combat.getAttackingPlayer().isOpponentOf(ai)
+                || !ai.getGame().getPhaseHandler().is(forge.game.phase.PhaseType.COMBAT_DECLARE_BLOCKERS)) {
+            return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+        }
+        int damage = 0;
+        for (final Card c : combat.getAttackersOf(ai)) {
+            damage += Math.max(0, c.getNetCombatDamage());
+        }
+        return damage >= SEND_AWAY_DAMAGE || damage >= ai.getLife() ? new AiAbilityDecision(100, AiPlayDecision.WillPlay)
+                : new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+    }
+
+    /** Cards a creature's combat damage must draw to be worth the spell. */
+    static final int DAMAGE_DRAW_AT_LEAST = 2;
+
+    /**
+     * "Whenever target creature you control deals combat damage to a player this turn, draw that many cards" (Hunter's
+     * Insight): EffectAi had no logic for it. In its own combat once blockers are declared, it targets its unblocked
+     * attacker with the most power, when that power is at least DAMAGE_DRAW_AT_LEAST. Null for other effects.
+     */
+    public static AiAbilityDecision drawOnCombatDamage(final Player ai, final SpellAbility sa) {
+        if (sa.getApi() != ApiType.Effect || !sa.usesTargeting() || !sa.hasParam("Triggers") || sa.getHostCard() == null) {
+            return null;
+        }
+        final String trigger = sa.getHostCard().getSVar(sa.getParam("Triggers"));
+        final String execute = trigger.replaceAll(".*Execute\\$ (\\w+).*", "$1");
+        if (!trigger.contains("Mode$ DamageDone") || !trigger.contains("CombatDamage$ True")
+                || !sa.getHostCard().getSVar(execute).startsWith("DB$ Draw")) {
+            return null;
+        }
+        final forge.game.combat.Combat combat = ai.getGame().getCombat();
+        if (combat == null || !ai.equals(combat.getAttackingPlayer())
+                || !ai.getGame().getPhaseHandler().is(forge.game.phase.PhaseType.COMBAT_DECLARE_BLOCKERS)) {
+            return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+        }
+        Card best = null;
+        for (final Card c : combat.getAttackers()) {
+            if (c.getController().equals(ai) && !combat.isBlocked(c) && sa.canTarget(c)
+                    && (best == null || c.getNetCombatDamage() > best.getNetCombatDamage())) {
+                best = c;
+            }
+        }
+        if (best == null || best.getNetCombatDamage() < DAMAGE_DRAW_AT_LEAST) {
+            return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+        }
+        sa.resetTargets();
+        sa.getTargets().add(best);
+        return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+    }
+
     /** How much more an enters wipe may cost it than the opponents and still be cast (about a 2/2's worth). */
     static final int ENTER_WIPE_SLACK = 160;
 

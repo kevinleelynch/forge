@@ -179,6 +179,10 @@ public class CopySpellAbilityAi extends SpellAbilityAi {
 
     @Override
     public AiAbilityDecision chkDrawback(final Player aiPlayer, final SpellAbility sa) {
+        // commander-agents ai-cards 3: the copy of the spell its parent retargeted (Wild Ricochet)
+        if (CommanderCardsAi.copiesRetargetedSpell(sa)) {
+            return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+        }
         if ("ChainOfSmog".equals(sa.getParam("AILogic"))) {
             return SpecialCardAi.ChainOfSmog.consider(aiPlayer, sa);
         }

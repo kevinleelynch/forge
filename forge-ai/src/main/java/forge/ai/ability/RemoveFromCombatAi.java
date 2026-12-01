@@ -10,6 +10,11 @@ public class RemoveFromCombatAi extends SpellAbilityAi {
 
     @Override
     protected AiAbilityDecision canPlay(Player aiPlayer, SpellAbility sa) {
+        // commander-agents ai-cards 3: an attack on it sent toward the other players (Illusionist's Gambit)
+        final AiAbilityDecision sent = CommanderCardsAi.sendAttackElsewhere(aiPlayer, sa);
+        if (sent != null) {
+            return sent;
+        }
         // disabled for the AI for now. Only for Gideon Jura at this time.
         return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
     }

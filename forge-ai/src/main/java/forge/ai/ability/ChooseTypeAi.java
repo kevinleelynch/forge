@@ -21,6 +21,11 @@ import java.util.Set;
 public class ChooseTypeAi extends SpellAbilityAi {
     @Override
     protected AiAbilityDecision canPlay(Player aiPlayer, SpellAbility sa) {
+        // commander-agents ai-cards 3: a draw counted by the chosen creature type (Pact of the Serpent)
+        final AiAbilityDecision counted = CommanderCardsAi.typeCountedDraw(aiPlayer, sa);
+        if (counted != null) {
+            return counted;
+        }
         String aiLogic = sa.getParamOrDefault("AILogic", "");
 
         if (aiLogic.isEmpty()) {
