@@ -168,6 +168,11 @@ public class PermanentAi extends SpellAbilityAi {
                 }
                 sa.setOptionalKeywordAmount(ki, i + 1);
             }
+            // commander-agents ai-cards 2: no kick that buys nothing (Marshal's Anthem)
+            final int worth = CommanderCardsAi.kicksWorthPaying(ai, sa);
+            if (sa.getOptionalKeywordAmount(ki) > worth) {
+                sa.setOptionalKeywordAmount(ki, worth);
+            }
             if (isZeroCost && sa.getOptionalKeywordAmount(ki) == 0) {
                 sa.clearOptionalKeywordAmount();
                 // Bail if the card cost was {0} and no multikicker was paid (e.g. Everflowing Chalice).
