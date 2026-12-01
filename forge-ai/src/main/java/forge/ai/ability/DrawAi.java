@@ -300,6 +300,11 @@ public class DrawAi extends SpellAbilityAi {
     }
 
     private boolean targetAI(final Player ai, final SpellAbility sa, final boolean mandatory) {
+        // commander-agents ai-cards 2: X counted from the target player (Corpse Augur)
+        final Boolean counted = CommanderCardsAi.drawCountedFromTarget(ai, sa);
+        if (counted != null) {
+            return counted;
+        }
         final Card source = sa.getHostCard();
         final Game game = ai.getGame();
         final String logic = sa.getParamOrDefault("AILogic", "");

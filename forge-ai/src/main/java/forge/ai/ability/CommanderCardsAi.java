@@ -123,6 +123,53 @@ public final class CommanderCardsAi {
         return Integer.MAX_VALUE;
     }
 
+    /** Life a draw that costs life must leave (ai-cards 2). */
+    static final int DRAW_LIFE_KEPT = 5;
+
+    /**
+     * "Draw X and lose X life, X counted from target player" (Corpse Augur's dies trigger): Forge's AI targeted itself,
+     * drawing what its own graveyard gave. Measures X for each player it may target, with Forge's own count, and
+     * takes the most cards that keep DRAW_LIFE_KEPT life (when the draw costs life) and a card in its library; with
+     * none such, the fewest. Null for other draws, so Forge's own targeting stays.
+     */
+    public static Boolean drawCountedFromTarget(final Player ai, final SpellAbility sa) {
+        final Card source = sa.getHostCard();
+        if (source == null || !sa.usesTargeting() || !sa.hasParam("NumCards")
+                || !source.getSVar(sa.getParam("NumCards")).startsWith("TargetedPlayer$")) {
+            return null;
+        }
+        final boolean costsLife = sa.findSubAbilityByType(ApiType.LoseLife) != null;
+        final int library = ai.getCardsIn(ZoneType.Library).size();
+        Player best = null;
+        int bestN = -1;
+        Player fewest = null;
+        int fewestN = Integer.MAX_VALUE;
+        for (final Player p : ai.getGame().getPlayers()) {
+            if (!sa.canTarget(p)) {
+                continue;
+            }
+            sa.resetTargets();
+            sa.getTargets().add(p);
+            final int n = forge.game.ability.AbilityUtils.calculateAmount(source, sa.getParam("NumCards"), sa);
+            if (n < fewestN) {
+                fewest = p;
+                fewestN = n;
+            }
+            final boolean safe = n < library && (!costsLife || ai.getLife() - n >= DRAW_LIFE_KEPT);
+            if (safe && n > bestN) {
+                best = p;
+                bestN = n;
+            }
+        }
+        sa.resetTargets();
+        final Player chosen = best != null ? best : fewest;
+        if (chosen == null) {
+            return false;
+        }
+        sa.getTargets().add(chosen);
+        return true;
+    }
+
     /** Damage the opponents must take from "each creature deals damage to its controller" for it to be worth a card. */
     static final int HIT_AT_LEAST = 4;
     /** How many more nonland permanents the opponents must lose than it does, for "keep one of each kind" to be worth it. */
