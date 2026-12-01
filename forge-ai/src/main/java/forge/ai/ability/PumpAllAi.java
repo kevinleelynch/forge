@@ -27,6 +27,11 @@ public class PumpAllAi extends PumpAiBase {
      */
     @Override
     protected AiAbilityDecision checkApiLogic(final Player ai, final SpellAbility sa) {
+        // commander-agents ai-cards: "pay X life: all creatures get -X/-X" is a wipe with an X to choose (Toxic Deluge)
+        final AiAbilityDecision lifeWipe = CommanderCardsAi.lifeWipe(ai, sa);
+        if (lifeWipe != null) {
+            return lifeWipe;
+        }
         final Card source = sa.getHostCard();
         final Game game = ai.getGame();
         final Combat combat = game.getCombat();

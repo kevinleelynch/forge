@@ -12,6 +12,11 @@ public class AnimateAllAi extends SpellAbilityAi {
 
     @Override
     protected AiAbilityDecision canPlay(Player aiPlayer, SpellAbility sa) {
+        // commander-agents ai-cards: open a hexproof creature to removal in hand (Arcane Lighthouse)
+        final AiAbilityDecision open = CommanderCardsAi.openHexproof(aiPlayer, sa);
+        if (open != null) {
+            return open;
+        }
         String logic = sa.getParamOrDefault("AILogic", "");
 
         if ("CreatureAdvantage".equals(logic) && !aiPlayer.getCreaturesInPlay().isEmpty()) {

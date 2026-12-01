@@ -19,3 +19,11 @@ Psychosis Crawler
 Trading Post
 Viscera Seer
 Wild Growth
+# Batch 1 (2026-11-30): taught by CommanderCardsAi, then passing.
+Arcane Lighthouse
+Dispatch
+Nesting Grounds
+Rakdos Charm
+Toxic Deluge
+Tragic Arrogance
+Windfall

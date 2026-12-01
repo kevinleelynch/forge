@@ -116,6 +116,11 @@ public class PumpAi extends PumpAiBase {
 
     @Override
     protected AiAbilityDecision checkApiLogic(Player ai, SpellAbility sa) {
+        // commander-agents ai-cards: move a -1/-1 counter onto an opponent's creature (Nesting Grounds)
+        final AiAbilityDecision moved = CommanderCardsAi.moveBadCounter(ai, sa);
+        if (moved != null) {
+            return moved;
+        }
         final Game game = ai.getGame();
         final Card source = sa.getHostCard();
         final SpellAbility root = sa.getRootAbility();

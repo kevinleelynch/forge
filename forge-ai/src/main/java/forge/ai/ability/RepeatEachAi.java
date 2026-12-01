@@ -98,6 +98,14 @@ public class RepeatEachAi extends SpellAbilityAi {
             return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
         }
 
+        // commander-agents ai-cards: two shapes judged instead of always played (Rakdos Charm, Tragic Arrogance)
+        if (logic == null) {
+            final AiAbilityDecision ours = CommanderCardsAi.repeatEach(aiPlayer, sa);
+            if (ours != null) {
+                return ours;
+            }
+        }
+
         // TODO Add some normal AI variability here
 
         return new AiAbilityDecision(100, AiPlayDecision.WillPlay);

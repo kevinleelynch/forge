@@ -23,6 +23,11 @@ public class TapAi extends TapAiBase {
     @Override
     protected AiAbilityDecision checkApiLogic(Player ai, SpellAbility sa) {
         final PhaseHandler phase = ai.getGame().getPhaseHandler();
+        // commander-agents ai-cards: a tap whose next step removes the creature is removal (Dispatch)
+        final AiAbilityDecision removal = CommanderCardsAi.tapThatRemoves(ai, sa);
+        if (removal != null) {
+            return removal;
+        }
 
         if (phase.getPlayerTurn().isOpponentOf(ai) && phase.getPhase().isBefore(PhaseType.COMBAT_DECLARE_ATTACKERS)) {
             // Tap things down if it's Human's turn

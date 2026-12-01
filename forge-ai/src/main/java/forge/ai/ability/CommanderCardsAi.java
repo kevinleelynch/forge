@@ -1,0 +1,251 @@
+package forge.ai.ability;
+
+import forge.ai.AiAbilityDecision;
+import forge.ai.AiPlayDecision;
+import forge.ai.ComputerUtilCard;
+import forge.game.ability.ApiType;
+import forge.game.card.Card;
+import forge.game.card.CardCollection;
+import forge.game.card.CardLists;
+import forge.game.player.Player;
+import forge.game.spellability.SpellAbility;
+import forge.game.zone.ZoneType;
+
+/**
+ * commander-agents ai-cards: what Forge's AI is taught about cards flagged AI:RemoveDeck:All in our decks, each case
+ * proven by an AI exam (docs/superpowers/specs/2026-11-30-forge-ai-cards-design.md in commander-agents). Kept in a file
+ * of its own; each effect's AI calls in at one line, so Forge's releases have little of ours to meet.
+ */
+public final class CommanderCardsAi {
+    private CommanderCardsAi() {
+    }
+
+    /** Life a wipe paid for in life leaves at least (a Commander game starts at 40). */
+    static final int LIFE_KEPT = 10;
+    /** What one point of life is worth against a creature's value (ComputerUtilCard.evaluateCreature, about 100 to 300). */
+    static final int LIFE_WORTH = 8;
+    /** How much better the opponents' losses must be than its own, as Forge's own -X/-X check asks. */
+    static final int MARGIN = 200;
+
+    /**
+     * "Pay X life: all creatures get -X/-X" (Toxic Deluge): Forge's AI read -X before any X was chosen, so it never saw
+     * a wipe, and it counted only the strongest opponent. Chooses the X that kills the most of every opponent's
+     * creatures for the least of its own and its life, and casts only when that clearly wins. Null for other spells.
+     */
+    public static AiAbilityDecision lifeWipe(final Player ai, final SpellAbility sa) {
+        if (sa.getApi() != ApiType.PumpAll || !"-X".equals(sa.getParam("NumDef")) || sa.getPayCosts() == null
+                || !paysLifeX(sa)) {
+            return null;
+        }
+        final String valid = sa.getParamOrDefault("ValidCards", "Creature");
+        final Card source = sa.getHostCard();
+        final CardCollection mine = CardLists.getValidCards(ai.getCardsIn(ZoneType.Battlefield), valid, ai, source, sa);
+        final CardCollection theirs = CardLists.getValidCards(ai.getOpponents().getCardsIn(ZoneType.Battlefield), valid, ai, source, sa);
+        final int most = ai.getLife() - LIFE_KEPT;
+        int bestX = 0;
+        int bestScore = Integer.MIN_VALUE;
+        for (int x = 1; x <= most; x++) {
+            final int lose = x;
+            final int score = ComputerUtilCard.evaluateCreatureList(CardLists.filter(theirs, c -> c.getNetToughness() <= lose))
+                    - ComputerUtilCard.evaluateCreatureList(CardLists.filter(mine, c -> c.getNetToughness() <= lose))
+                    - x * LIFE_WORTH;
+            if (score > bestScore) {
+                bestScore = score;
+                bestX = x;
+            }
+        }
+        if (bestX == 0 || bestScore < MARGIN) {
+            return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+        }
+        sa.setXManaCostPaid(bestX);
+        return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+    }
+
+    /** Damage the opponents must take from "each creature deals damage to its controller" for it to be worth a card. */
+    static final int HIT_AT_LEAST = 4;
+    /** How many more nonland permanents the opponents must lose than it does, for "keep one of each kind" to be worth it. */
+    static final int LOSE_MORE_BY = 3;
+
+    /**
+     * "Repeat for each" with no AI logic of its own: Forge's AI cast it whatever it did (RepeatEachAi's last line). Two
+     * shapes from our decks: each creature deals damage to its controller (Rakdos Charm), and each player keeps one
+     * permanent of each kind and sacrifices the rest (Tragic Arrogance). Null for other shapes.
+     */
+    public static AiAbilityDecision repeatEach(final Player ai, final SpellAbility sa) {
+        final SpellAbility repeat = sa.getAdditionalAbility("RepeatSubAbility");
+        if (repeat == null) {
+            return null;
+        }
+        if (sa.hasParam("RepeatCards") && repeat.getApi() == ApiType.DealDamage
+                && "RememberedController".equals(repeat.getParam("Defined"))) {
+            final int each = forge.game.ability.AbilityUtils.calculateAmount(sa.getHostCard(), repeat.getParamOrDefault("NumDmg", "1"), repeat);
+            final CardCollection all = CardLists.getValidCards(ai.getGame().getCardsIn(ZoneType.Battlefield),
+                    sa.getParam("RepeatCards"), ai, sa.getHostCard(), sa);
+            final int toThem = CardLists.filter(all, c -> c.getController().isOpponentOf(ai)).size() * each;
+            final int toMe = CardLists.filter(all, c -> c.getController().equals(ai)).size() * each;
+            final boolean worth = toThem >= HIT_AT_LEAST && toThem > 2 * toMe && ai.getLife() - toMe > LIFE_KEPT;
+            return new AiAbilityDecision(worth ? 100 : 0, worth ? AiPlayDecision.WillPlay : AiPlayDecision.CantPlayAi);
+        }
+        final SpellAbility after = sa.getSubAbility();
+        if (sa.hasParam("RepeatPlayers") && repeat.getApi() == ApiType.ChooseCard && after != null
+                && after.getApi() == ApiType.SacrificeAll && after.getParamOrDefault("ValidCards", "").contains("!IsRemembered")) {
+            int theyLose = 0;
+            for (final Player opp : ai.getOpponents()) {
+                theyLose += lostKeepingOneOfEach(opp);
+            }
+            final boolean worth = theyLose >= lostKeepingOneOfEach(ai) + LOSE_MORE_BY;
+            return new AiAbilityDecision(worth ? 100 : 0, worth ? AiPlayDecision.WillPlay : AiPlayDecision.CantPlayAi);
+        }
+        return null;
+    }
+
+    /** How many more cards it must gain than the opponents do on average, for a wheel to be worth casting. */
+    static final int WHEEL_AHEAD_BY = 3;
+
+    /**
+     * "Each player discards their hand, then draws as many as the most anyone discarded" (Windfall): worth it when it
+     * gains clearly more cards than the opponents do. Forge's AI cast it even with a good hand of its own while the
+     * opponents had none, giving each of them a new hand. Null for other spells.
+     */
+    public static AiAbilityDecision wheel(final Player ai, final SpellAbility sa) {
+        final SpellAbility draw = sa.getSubAbility();
+        if (sa.getApi() != ApiType.Discard || !"Hand".equals(sa.getParam("Mode")) || !"Player".equals(sa.getParam("Defined"))
+                || draw == null || draw.getApi() != ApiType.Draw || !"Player".equals(draw.getParam("Defined"))) {
+            return null;
+        }
+        // its own hand without the wheel itself
+        final int mine = Math.max(0, ai.getCardsIn(ZoneType.Hand).size() - (sa.getHostCard().isInZone(ZoneType.Hand) ? 1 : 0));
+        int most = mine;
+        for (final Player opp : ai.getOpponents()) {
+            most = Math.max(most, opp.getCardsIn(ZoneType.Hand).size());
+        }
+        double theirGain = 0;
+        for (final Player opp : ai.getOpponents()) {
+            theirGain += most - opp.getCardsIn(ZoneType.Hand).size();
+        }
+        theirGain /= Math.max(1, ai.getOpponents().size());
+        final boolean worth = (most - mine) - theirGain >= WHEEL_AHEAD_BY;
+        return new AiAbilityDecision(worth ? 100 : 0, worth ? AiPlayDecision.WillPlay : AiPlayDecision.CantPlayAi);
+    }
+
+    /**
+     * "Move a counter from a permanent you control onto another target permanent" (Nesting Grounds, written as a pump
+     * with no pump that targets the first permanent): worth it to move a -1/-1 counter off its own permanent onto an
+     * opponent's creature, best one it kills. Null for other abilities.
+     */
+    public static AiAbilityDecision moveBadCounter(final Player ai, final SpellAbility sa) {
+        final SpellAbility move = sa.getSubAbility();
+        if (sa.getApi() != ApiType.Pump || sa.hasParam("NumAtt") || sa.hasParam("NumDef") || sa.hasParam("KW")
+                || move == null || move.getApi() != ApiType.MoveCounter || !"ParentTarget".equals(move.getParam("Source"))) {
+            return null;
+        }
+        Card from = null;
+        for (final Card c : ai.getCardsIn(ZoneType.Battlefield)) {
+            if (c.getCounters(forge.game.card.CounterEnumType.M1M1) > 0 && sa.canTarget(c)) {
+                from = c;
+                break;
+            }
+        }
+        if (from == null) {
+            return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+        }
+        final CardCollection theirs = CardLists.filter(ai.getOpponents().getCardsIn(ZoneType.Battlefield),
+                c -> c.isCreature() && move.canTarget(c));
+        final CardCollection killed = CardLists.filter(theirs, c -> c.getNetToughness() <= 1);
+        final Card to = ComputerUtilCard.getBestCreatureAI(killed.isEmpty() ? theirs : killed);
+        if (to == null) {
+            return new AiAbilityDecision(0, AiPlayDecision.TargetingFailed);
+        }
+        sa.resetTargets();
+        sa.getTargets().add(from);
+        move.resetTargets();
+        move.getTargets().add(to);
+        return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+    }
+
+    /** True for the counter move of a moveBadCounter plan, with its targets already chosen. */
+    public static boolean movePlanned(final SpellAbility move) {
+        final SpellAbility parent = move.getParent();
+        return move.getApi() == ApiType.MoveCounter && "ParentTarget".equals(move.getParam("Source"))
+                && move.getTargets() != null && !move.getTargets().isEmpty() && parent != null
+                && parent.getApi() == ApiType.Pump && !parent.hasParam("NumAtt") && !parent.hasParam("NumDef")
+                && !parent.hasParam("KW") && parent.getTargets() != null && !parent.getTargets().isEmpty();
+    }
+
+    /**
+     * "Creatures your opponents control lose hexproof and shroud" (Arcane Lighthouse): worth it when an opponent has
+     * such a creature and its hand holds a spell that targets creatures. Forge's AI never used it. Null for other
+     * abilities.
+     */
+    public static AiAbilityDecision openHexproof(final Player ai, final SpellAbility sa) {
+        final String removes = sa.getParamOrDefault("RemoveKeywords", "");
+        if (sa.getApi() != ApiType.AnimateAll || !removes.contains("Hexproof") || !sa.getParamOrDefault("ValidCards", "").contains("OppCtrl")) {
+            return null;
+        }
+        final boolean shielded = ai.getOpponents().getCreaturesInPlay().anyMatch(
+                c -> c.hasKeyword(forge.game.keyword.Keyword.HEXPROOF) || c.hasKeyword(forge.game.keyword.Keyword.SHROUD));
+        boolean answer = false;
+        for (final Card c : ai.getCardsIn(ZoneType.Hand)) {
+            for (final SpellAbility spell : c.getSpellAbilities()) {
+                if (spell.usesTargeting() && spell.getTargetRestrictions() != null
+                        && java.util.Arrays.stream(spell.getTargetRestrictions().getValidTgts()).anyMatch(v -> v.startsWith("Creature"))) {
+                    answer = true;
+                }
+            }
+        }
+        final boolean worth = shielded && answer;
+        return new AiAbilityDecision(worth ? 100 : 0, worth ? AiPlayDecision.WillPlay : AiPlayDecision.CantPlayAi);
+    }
+
+    /** How many nonland permanents a player loses keeping one artifact, creature, enchantment and planeswalker. */
+    static int lostKeepingOneOfEach(final Player p) {
+        final CardCollection nonland = CardLists.filter(p.getCardsIn(ZoneType.Battlefield), c -> !c.isLand());
+        int kept = 0;
+        final java.util.Set<Card> keep = new java.util.HashSet<>();
+        for (final java.util.function.Predicate<Card> kind : java.util.List.<java.util.function.Predicate<Card>>of(
+                Card::isArtifact, Card::isCreature, Card::isEnchantment, Card::isPlaneswalker)) {
+            for (final Card c : nonland) {
+                if (kind.test(c) && !keep.contains(c)) {
+                    keep.add(c);
+                    kept++;
+                    break;
+                }
+            }
+        }
+        return nonland.size() - kept;
+    }
+
+    private static boolean paysLifeX(final SpellAbility sa) {
+        for (final forge.game.cost.CostPart part : sa.getPayCosts().getCostParts()) {
+            if (part instanceof forge.game.cost.CostPayLife life && "X".equals(life.getAmount())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * A tap spell whose next step removes the tapped creature when its condition holds (Dispatch with metalcraft exiles
+     * it): that is removal, worth an opponent's best creature at any time. Null when the spell is only a tap.
+     */
+    public static AiAbilityDecision tapThatRemoves(final Player ai, final SpellAbility sa) {
+        final SpellAbility next = sa.getSubAbility();
+        if (!sa.usesTargeting() || next == null || next.getApi() != ApiType.ChangeZone
+                || !"Targeted".equals(next.getParam("Defined")) || !next.metConditions()) {
+            return null;
+        }
+        final String to = next.getParam("Destination");
+        if (!"Exile".equals(to) && !"Graveyard".equals(to)) {
+            return null;
+        }
+        final CardCollection theirs = CardLists.filter(ai.getOpponents().getCardsIn(ZoneType.Battlefield),
+                c -> c.isCreature() && sa.canTarget(c));
+        final Card best = ComputerUtilCard.getBestCreatureAI(theirs);
+        if (best == null) {
+            return new AiAbilityDecision(0, AiPlayDecision.TargetingFailed);
+        }
+        sa.resetTargets();
+        sa.getTargets().add(best);
+        return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+    }
+}

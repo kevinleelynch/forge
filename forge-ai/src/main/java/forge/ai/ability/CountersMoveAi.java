@@ -205,6 +205,10 @@ public class CountersMoveAi extends SpellAbilityAi {
 
     @Override
     public AiAbilityDecision chkDrawback(Player ai, SpellAbility sa) {
+        // commander-agents ai-cards: a move CommanderCardsAi.moveBadCounter planned keeps its targets (Nesting Grounds)
+        if (CommanderCardsAi.movePlanned(sa)) {
+            return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+        }
         if (sa.usesTargeting()) {
             sa.resetTargets();
             return moveTgtAI(ai, sa);

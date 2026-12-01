@@ -28,6 +28,11 @@ public class DiscardAi extends SpellAbilityAi {
 
     @Override
     protected AiAbilityDecision checkApiLogic(Player ai, SpellAbility sa) {
+        // commander-agents ai-cards: a wheel is worth it only when it gains more cards than the opponents (Windfall)
+        final AiAbilityDecision wheel = CommanderCardsAi.wheel(ai, sa);
+        if (wheel != null) {
+            return wheel;
+        }
         final Card source = sa.getHostCard();
         final String sourceName = ComputerUtilAbility.getAbilitySourceName(sa);
         final String aiLogic = sa.getParamOrDefault("AILogic", "");
