@@ -1,2 +1,21 @@
 # commander-agents ai-cards: cards flagged AI:RemoveDeck:All that Forge's AI now plays on its own logic, one a line.
 # A card joins only when its AI exam passes (commander-agents src/test/resources/ai-exams). See forge.ai.TaughtCards.
+# Batch 1 (2026-11-30): passing as taught, Flat Monte Carlo off.
+Assault Suit
+Beast Within
+Command Beacon
+Corpse Augur
+Curse of the Swine
+Darksteel Mutation
+Decree of Pain
+Dualcaster Mage
+Faithless Looting
+Fertile Ground
+Marshal's Anthem
+Mirror Entity
+Oreskos Explorer
+Prophetic Prism
+Psychosis Crawler
+Trading Post
+Viscera Seer
+Wild Growth
