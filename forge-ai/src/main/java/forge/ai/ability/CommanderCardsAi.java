@@ -71,8 +71,9 @@ public final class CommanderCardsAi {
      * for other abilities.
      */
     public static AiAbilityDecision mirrorPump(final Player ai, final SpellAbility sa) {
+        // batch 4: or X counted by the card itself (Jolrael, Mwonvuli Recluse: the cards in its hand)
         if (sa.getApi() != ApiType.AnimateAll || !"X".equals(sa.getParam("Power")) || !"X".equals(sa.getParam("Toughness"))
-                || !sa.costHasManaX()) {
+                || !sa.costHasManaX() && (sa.isSpell() || !sa.getHostCard().hasSVar("X"))) {
             return null;
         }
         final forge.game.Game game = ai.getGame();
@@ -86,7 +87,8 @@ public final class CommanderCardsAi {
         if (unblocked.isEmpty()) {
             return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
         }
-        final int x = forge.ai.ComputerUtilCost.setMaxXValue(sa, ai, false);
+        final int x = sa.costHasManaX() ? forge.ai.ComputerUtilCost.setMaxXValue(sa, ai, false)
+                : forge.game.ability.AbilityUtils.calculateAmount(sa.getHostCard(), "X", sa);
         int now = 0;
         for (final Card c : unblocked) {
             now += Math.max(0, c.getNetCombatDamage());
@@ -95,7 +97,9 @@ public final class CommanderCardsAi {
         final boolean shrinksBlocked = combat.getAttackers().anyMatch(c -> c.getController().equals(ai)
                 && combat.isBlocked(c) && (x < c.getNetPower() || x < c.getNetToughness()));
         if (shrinksBlocked || x * unblocked.size() - now < PUMP_GAIN) {
-            sa.getRootAbility().setXManaCostPaid(null);
+            if (sa.costHasManaX()) {
+                sa.getRootAbility().setXManaCostPaid(null);
+            }
             return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
         }
         return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
@@ -232,6 +236,497 @@ public final class CommanderCardsAi {
             return mandatory ? new AiAbilityDecision(100, AiPlayDecision.WillPlay)
                     : new AiAbilityDecision(0, AiPlayDecision.TargetingFailed);
         }
+        sa.getTargets().add(best);
+        return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+    }
+
+    /** Its creatures an opponent's wipe on the stack would destroy or sacrifice (Wrath of God's ValidCards). */
+    static CardCollection wipeThreatened(final Player ai) {
+        final CardCollection out = new CardCollection();
+        for (final forge.game.spellability.SpellAbilityStackInstance si : ai.getGame().getStack()) {
+            final SpellAbility s = si.getSpellAbility();
+            if (s.getActivatingPlayer() == null || !s.getActivatingPlayer().isOpponentOf(ai)
+                    || (s.getApi() != ApiType.DestroyAll && s.getApi() != ApiType.SacrificeAll) || !s.hasParam("ValidCards")) {
+                continue;
+            }
+            for (final Card c : CardLists.getValidCards(ai.getCreaturesInPlay(), s.getParam("ValidCards"),
+                    s.getActivatingPlayer(), s.getHostCard(), s)) {
+                if (!out.contains(c)) {
+                    out.add(c);
+                }
+            }
+        }
+        return out;
+    }
+
+    /**
+     * "Target creatures gain persist (or undying) until end of turn" (Cauldron of Souls): Forge's AI saw a pump with
+     * nothing to gain. Answers an opponent's wipe or removal on the stack (Undying Evil against a Murder): targets its
+     * threatened creatures that would come back (no -1/-1 counter for persist, no +1/+1 counter for undying); holds
+     * otherwise. Null for other pumps.
+     */
+    public static AiAbilityDecision persistFromWipe(final Player ai, final SpellAbility sa) {
+        final String kw = sa.getParamOrDefault("KW", "");
+        if (sa.getApi() != ApiType.Pump || !sa.usesTargeting() || !(kw.equals("Persist") || kw.equals("Undying"))) {
+            return null;
+        }
+        final forge.game.card.CounterEnumType blocked = kw.equals("Persist") ? forge.game.card.CounterEnumType.M1M1
+                : forge.game.card.CounterEnumType.P1P1;
+        sa.resetTargets();
+        final int max = sa.getTargetRestrictions().getMaxTargets(sa.getHostCard(), sa);
+        final CardCollection threatened = wipeThreatened(ai);
+        for (final forge.game.GameObject o : forge.ai.ComputerUtil.predictThreatenedObjects(ai, null)) {
+            if (o instanceof Card c && c.isCreature() && ai.equals(c.getController()) && !threatened.contains(c)) {
+                threatened.add(c);
+            }
+        }
+        for (final Card c : threatened) {
+            if (sa.getTargets().size() < max && c.getCounters(blocked) == 0 && sa.canTarget(c)) {
+                sa.getTargets().add(c);
+            }
+        }
+        return sa.getTargets().isEmpty() ? new AiAbilityDecision(0, AiPlayDecision.CantPlayAi)
+                : new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+    }
+
+    /**
+     * "Exile enchanted creature and its auras; return them at the next end step" (Flickerform): Forge's AI saw a pump of
+     * nothing. Flickers when the enchanted creature is threatened by something on the stack; holds otherwise. Null for
+     * other pumps.
+     */
+    public static AiAbilityDecision flickerToSave(final Player ai, final SpellAbility sa) {
+        if (sa.getApi() != ApiType.Pump || !"Enchanted".equals(sa.getParam("Defined")) || sa.usesTargeting()) {
+            return null;
+        }
+        boolean exiles = false;
+        for (SpellAbility part = sa.getSubAbility(); part != null; part = part.getSubAbility()) {
+            if (part.getApi() == ApiType.ChangeZoneAll && "Exile".equals(part.getParam("Destination"))) {
+                exiles = true;
+            }
+        }
+        final Card enchanted = sa.getHostCard().getAttachedTo();
+        if (!exiles || enchanted == null) {
+            return null;
+        }
+        final boolean threatened = enchanted.getController().equals(ai)
+                && (forge.ai.ComputerUtil.predictThreatenedObjects(ai, null).contains(enchanted)
+                || wipeThreatened(ai).contains(enchanted));
+        return threatened ? new AiAbilityDecision(100, AiPlayDecision.WillPlay)
+                : new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+    }
+
+    /**
+     * "You may cast this spell as though it had flash if it targets a commander" (Timely Ward): Forge's AI checked the
+     * timing before choosing a target, so it never had flash. When its own commander is threatened by something on the
+     * stack, aims the spell at it first; true when the spell may then be cast now. False for other spells.
+     */
+    public static boolean flashOntoCommander(final Player ai, final SpellAbility sa) {
+        final Card host = sa.getHostCard();
+        if (!sa.isSpell() || !sa.usesTargeting() || host.getStaticAbilities().stream().noneMatch(st ->
+                st.checkMode(forge.game.staticability.StaticAbilityMode.CastWithFlash)
+                        && st.getParamOrDefault("ValidSA", "").contains("IsCommander"))) {
+            return false;
+        }
+        final CardCollection threatened = wipeThreatened(ai);
+        for (final forge.game.GameObject o : forge.ai.ComputerUtil.predictThreatenedObjects(ai, null)) {
+            if (o instanceof Card c) {
+                threatened.add(c);
+            }
+        }
+        for (final Card c : threatened) {
+            if (c.isCommander() && ai.equals(c.getController()) && sa.canTarget(c)) {
+                sa.resetTargets();
+                sa.getTargets().add(c);
+                return sa.canCastTiming(ai);
+            }
+        }
+        return false;
+    }
+
+    /** Whether paying sa's cost exiles or sacrifices its own card. */
+    static boolean costsItself(final SpellAbility sa) {
+        return sa.getPayCosts() != null && sa.getPayCosts().getCostParts().stream().anyMatch(p ->
+                (p instanceof forge.game.cost.CostExile || p instanceof forge.game.cost.CostSacrifice) && p.payCostFromSource());
+    }
+
+    /** A library this short is worth refilling from the graveyard (Perpetual Timepiece). */
+    static final int SHORT_LIBRARY = 7;
+
+    /**
+     * "Exile this: return target card from your graveyard to your hand" (Nyx Weaver), or "exile this: shuffle any
+     * number of target cards from your graveyard into your library" (Perpetual Timepiece): Forge's AI returned a Forest
+     * for the Weaver, and never refilled a running out library. To the hand: only a card worth more than the card paid.
+     * To the library: only once the library has SHORT_LIBRARY cards or fewer, taking every card it can. Null for other
+     * returns.
+     */
+    public static AiAbilityDecision graveyardForSelf(final Player ai, final SpellAbility sa) {
+        final String to = sa.getParamOrDefault("Destination", "");
+        // not a land paid (Buried Ruin keeps Forge's timing), not a cantrip (Conjurer's Bauble), and to the library only
+        // when it shuffles back (Perpetual Timepiece)
+        if (sa.getApi() != ApiType.ChangeZone || !"Graveyard".equals(sa.getParam("Origin")) || !sa.usesTargeting()
+                || !(to.equals("Hand") || to.equals("Library") && "True".equals(sa.getParam("Shuffle")))
+                || !costsItself(sa) || sa.getHostCard().isLand() || sa.getSubAbility() != null) {
+            return null;
+        }
+        final Card host = sa.getHostCard();
+        final CardCollection cards = CardLists.filter(ai.getCardsIn(ZoneType.Graveyard), c -> !c.equals(host) && sa.canTarget(c));
+        sa.resetTargets();
+        if (to.equals("Hand")) {
+            final Card best = ComputerUtilCard.getBestAI(cards);
+            if (best == null || worth(best) <= worth(host)) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+            }
+            sa.getTargets().add(best);
+            return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+        }
+        if (ai.getCardsIn(ZoneType.Library).size() > SHORT_LIBRARY || cards.isEmpty()) {
+            return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+        }
+        final int max = sa.getTargetRestrictions().getMaxTargets(host, sa);
+        final java.util.List<Card> byWorth = new java.util.ArrayList<>(cards);
+        byWorth.sort(java.util.Comparator.comparingInt(CommanderCardsAi::worth).reversed());
+        for (final Card c : byWorth) {
+            if (sa.getTargets().size() < max) {
+                sa.getTargets().add(c);
+            }
+        }
+        return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+    }
+
+    /**
+     * "Exile target instant or sorcery card from your graveyard", with "cast the cards exiled with this" on the same card
+     * (Izzet Chemister): Forge's AI would not exile its own card. Exiles the one with the highest mana value; holds when
+     * there is none. Null for other exiles.
+     */
+    public static AiAbilityDecision exileForLater(final Player ai, final SpellAbility sa) {
+        final Card host = sa.getHostCard();
+        if (sa.getApi() != ApiType.ChangeZone || !"Graveyard".equals(sa.getParam("Origin"))
+                || !"Exile".equals(sa.getParam("Destination")) || !sa.usesTargeting()
+                || host.getSpellAbilities().stream().noneMatch(s -> s.getApi() == ApiType.Play
+                        && s.getParamOrDefault("Valid", "").contains("ExiledWithSource"))) {
+            return null;
+        }
+        Card best = null;
+        for (final Card c : ai.getCardsIn(ZoneType.Graveyard)) {
+            if (sa.canTarget(c) && (best == null || c.getCMC() > best.getCMC())) {
+                best = c;
+            }
+        }
+        sa.resetTargets();
+        if (best == null) {
+            return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+        }
+        sa.getTargets().add(best);
+        return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+    }
+
+    /**
+     * "Sacrifice X other creatures: return X target creature cards from your graveyard to the battlefield" (Champion of
+     * Stray Souls): Forge's AI paid with its best creatures for worse ones. Holds unless some X brings back more than its
+     * X least valuable other creatures are worth; null to let Forge choose then, and for other returns.
+     */
+    public static AiAbilityDecision returnForSacrificed(final Player ai, final SpellAbility sa) {
+        if (sa.getApi() != ApiType.ChangeZone || !"Graveyard".equals(sa.getParam("Origin"))
+                || !"Battlefield".equals(sa.getParam("Destination")) || sa.getPayCosts() == null
+                || sa.getPayCosts().getCostParts().stream().noneMatch(p -> p instanceof forge.game.cost.CostSacrifice
+                        && "X".equals(p.getAmount()))) {
+            return null;
+        }
+        final Card host = sa.getHostCard();
+        final java.util.List<Integer> mine = new java.util.ArrayList<>();
+        for (final Card c : ai.getCreaturesInPlay()) {
+            if (!c.equals(host)) {
+                mine.add(worth(c));
+            }
+        }
+        final java.util.List<Integer> back = new java.util.ArrayList<>();
+        for (final Card c : ai.getCardsIn(ZoneType.Graveyard)) {
+            if (c.isCreature() && sa.canTarget(c)) {
+                back.add(worth(c));
+            }
+        }
+        java.util.Collections.sort(mine);
+        back.sort(java.util.Collections.reverseOrder());
+        int gain = 0;
+        for (int n = 0; n < Math.min(mine.size(), back.size()); n++) {
+            gain += back.get(n) - mine.get(n);
+            if (gain > 0) {
+                return null;
+            }
+        }
+        return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+    }
+
+    /**
+     * "You may cast a creature spell from your graveyard this turn" (Chainer, Nightmare Adept): Forge's AI saw an effect
+     * with nothing to gain. In its own main phase with the stack empty, plays it when its graveyard holds a creature it
+     * has the mana to cast; holds otherwise. Null for other effects.
+     */
+    public static AiAbilityDecision castFromGraveyardEffect(final Player ai, final SpellAbility sa) {
+        if (sa.getApi() != ApiType.Effect || !sa.hasParam("StaticAbilities") || sa.isPwAbility()) {
+            return null;
+        }
+        final Card host = sa.getHostCard();
+        boolean graveyardCreatures = false;
+        for (final String name : sa.getParam("StaticAbilities").split(",")) {
+            final String st = host.getSVar(name.strip());
+            if (st.contains("MayPlay$ True") && st.contains("AffectedZone$ Graveyard") && st.contains("Creature")) {
+                graveyardCreatures = true;
+            }
+        }
+        if (!graveyardCreatures) {
+            return null;
+        }
+        final forge.game.phase.PhaseHandler ph = ai.getGame().getPhaseHandler();
+        if (!ph.isPlayerTurn(ai) || !ph.getPhase().isMain() || !ai.getGame().getStack().isEmpty()) {
+            return new AiAbilityDecision(0, AiPlayDecision.AnotherTime);
+        }
+        // the mana left once this ability is paid; a targeted one (Havengul Lich) may take any graveyard's creature
+        final int mana = forge.ai.ComputerUtilMana.getAvailableManaEstimate(ai, false)
+                - (sa.getPayCosts() == null ? 0 : sa.getPayCosts().getTotalMana().getCMC());
+        final CardCollection castable = CardLists.filter(sa.usesTargeting()
+                ? ai.getGame().getCardsIn(ZoneType.Graveyard) : ai.getCardsIn(ZoneType.Graveyard),
+                c -> c.isCreature() && c.getCMC() <= mana && (!sa.usesTargeting() || sa.canTarget(c)));
+        final Card best = ComputerUtilCard.getBestCreatureAI(castable);
+        if (best == null) {
+            return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+        }
+        if (sa.usesTargeting()) {
+            sa.resetTargets();
+            sa.getTargets().add(best);
+        }
+        return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+    }
+
+    /**
+     * "{N}: this becomes a copy of target creature until end of turn" (Mirage Mirror, Mirror of the Forebears): Forge's
+     * AI did not use it. In its own turn before attackers, when the card itself could attack this turn, becomes a copy of
+     * the best creature it may target; holds at any other time (the copy ends with the turn). Null for other clones.
+     */
+    public static AiAbilityDecision copyToAttack(final Player ai, final SpellAbility sa) {
+        final Card host = sa.getHostCard();
+        if (!copiesToAttack(sa)) {
+            return null;
+        }
+        final forge.game.phase.PhaseHandler ph = ai.getGame().getPhaseHandler();
+        if (!ph.isPlayerTurn(ai) || !ph.getPhase().isBefore(forge.game.phase.PhaseType.COMBAT_DECLARE_ATTACKERS)
+                || host.isTapped() || host.isFirstTurnControlled()) {
+            return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+        }
+        final Card best = ComputerUtilCard.getBestCreatureAI(CardLists.filter(
+                ai.getGame().getCardsIn(ZoneType.Battlefield), c -> c.isCreature() && sa.canTarget(c)));
+        sa.resetTargets();
+        if (best == null) {
+            return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+        }
+        sa.getTargets().add(best);
+        return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+    }
+
+    /**
+     * "Each player reveals the top card of their library; add {G} for each nonland card; then each player draws"
+     * (Selvala, Explorer Returned): Forge's AI used it whenever it could, handing every opponent a card. Uses it only in
+     * its own main phase when its hand holds a spell that needs more mana than it has; holds otherwise. Null for other
+     * reveals.
+     */
+    public static AiAbilityDecision parleyForMana(final Player ai, final SpellAbility sa) {
+        boolean mana = false;
+        for (SpellAbility part = sa.getSubAbility(); part != null; part = part.getSubAbility()) {
+            mana |= part.getApi() == ApiType.Mana;
+        }
+        if (sa.getApi() != ApiType.PeekAndReveal || !"Player".equals(sa.getParam("Defined")) || !mana) {
+            return null;
+        }
+        final forge.game.phase.PhaseHandler ph = ai.getGame().getPhaseHandler();
+        final int have = forge.ai.ComputerUtilMana.getAvailableManaEstimate(ai, false);
+        final boolean needsMore = ai.getCardsIn(ZoneType.Hand).anyMatch(c -> !c.isLand() && c.getCMC() > have);
+        return ph.isPlayerTurn(ai) && ph.getPhase().isMain() && needsMore
+                ? new AiAbilityDecision(100, AiPlayDecision.WillPlay)
+                : new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+    }
+
+    /**
+     * The creature that pays "remove N +1/+1 counters from a creature you control" (Ghave, Guru of Spores) and lives:
+     * the one with the most counters among those left with toughness 1 or more. Null when none can spare them.
+     */
+    public static Card spareCounterCard(final Iterable<Card> cards, final int n) {
+        Card best = null;
+        for (final Card c : cards) {
+            final int have = c.getCounters(forge.game.card.CounterEnumType.P1P1);
+            if (have >= n && c.getNetToughness() - n >= 1 && (best == null
+                    || have > best.getCounters(forge.game.card.CounterEnumType.P1P1))) {
+                best = c;
+            }
+        }
+        return best;
+    }
+
+    /**
+     * A token made by removing a +1/+1 counter from a creature it controls (Ghave, Guru of Spores): Forge's AI never paid
+     * that cost and left the choice to chance. Makes the token at an opponent's end step or in its own second main phase
+     * when a creature can spare the counter; holds otherwise. Null for other tokens.
+     */
+    public static AiAbilityDecision tokenForCounter(final Player ai, final SpellAbility sa) {
+        if (sa.getApi() != ApiType.Token || sa.getPayCosts() == null) {
+            return null;
+        }
+        for (final forge.game.cost.CostPart part : sa.getPayCosts().getCostParts()) {
+            if (part instanceof forge.game.cost.CostRemoveCounter rc && !rc.payCostFromSource()
+                    && rc.counter != null && rc.counter.is(forge.game.card.CounterEnumType.P1P1)) {
+                final forge.game.phase.PhaseHandler ph = ai.getGame().getPhaseHandler();
+                final boolean time = ph.getPlayerTurn().isOpponentOf(ai) && ph.is(forge.game.phase.PhaseType.END_OF_TURN)
+                        || ph.isPlayerTurn(ai) && ph.is(forge.game.phase.PhaseType.MAIN2);
+                final Card spare = spareCounterCard(CardLists.getValidCards(ai.getCardsIn(ZoneType.Battlefield),
+                        rc.getType().split(";"), ai, sa.getHostCard(), sa), rc.getAbilityAmount(sa));
+                return time && spare != null ? new AiAbilityDecision(100, AiPlayDecision.WillPlay)
+                        : new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+            }
+        }
+        return null;
+    }
+
+    /** The shape copyToAttack decides, whose timing CloneAi's phase check would refuse. */
+    public static boolean copiesToAttack(final SpellAbility sa) {
+        final Card host = sa.getHostCard();
+        return sa.getApi() == ApiType.Clone && sa.usesTargeting() && "UntilEndOfTurn".equals(sa.getParam("Duration"))
+                && !sa.hasParam("Defined") && !host.isCreature() && !host.isLand() && !host.isPlaneswalker()
+                && java.util.Arrays.stream(sa.getTargetRestrictions().getValidTgts()).anyMatch(v -> v.startsWith("Creature"));
+    }
+
+    /** The shape welderSwap decides (Goblin Welder), whose timing PumpAi's phase check would refuse. */
+    public static boolean swapsArtifacts(final SpellAbility sa) {
+        final SpellAbility yard = sa.getSubAbility();
+        return sa.getApi() == ApiType.Pump && sa.usesTargeting() && !sa.hasParam("KW") && !sa.hasParam("NumAtt")
+                && yard != null && yard.getApi() == ApiType.Pump && "Graveyard".equals(yard.getParam("TgtZone"))
+                && "ParentTargetedController".equals(yard.getParam("TargetsWithDefinedController"));
+    }
+
+    /** How much better a swap must be than what it gives up. */
+    static final int WELD_GAIN = 100;
+
+    /**
+     * "Choose target artifact a player controls and target artifact card in that player's graveyard; that player
+     * sacrifices the first and returns the second" (Goblin Welder): Forge's AI never used it. Takes the swap worth most:
+     * its own weakest artifact for its best one in its graveyard, or an opponent's best artifact for their weakest one in
+     * their graveyard; plays it when that gains WELD_GAIN or more (worth).
+     * Null for other pumps.
+     */
+    public static AiAbilityDecision welderSwap(final Player ai, final SpellAbility sa) {
+        if (!swapsArtifacts(sa)) {
+            return null;
+        }
+        final SpellAbility yard = sa.getSubAbility();
+        Card give = null;
+        Card take = null;
+        int gain = 0;
+        for (final Player p : ai.getGame().getPlayers()) {
+            if (!p.equals(ai) && !p.isOpponentOf(ai)) {
+                continue;
+            }
+            final CardCollection field = CardLists.filter(p.getCardsIn(ZoneType.Battlefield), c -> c.isArtifact() && sa.canTarget(c));
+            final CardCollection grave = CardLists.filter(p.getCardsIn(ZoneType.Graveyard), Card::isArtifact);
+            if (field.isEmpty() || grave.isEmpty()) {
+                continue;
+            }
+            for (final Card f : field) {
+                for (final Card g : grave) {
+                    final int g2 = p.equals(ai) ? worth(g) - worth(f) : worth(f) - worth(g);
+                    if (g2 > gain) {
+                        gain = g2;
+                        give = f;
+                        take = g;
+                    }
+                }
+            }
+        }
+        if (give == null || gain < WELD_GAIN) {
+            return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+        }
+        sa.resetTargets();
+        sa.getTargets().add(give);
+        yard.resetTargets();
+        if (!yard.canTarget(take)) {
+            sa.resetTargets();
+            return new AiAbilityDecision(0, AiPlayDecision.TargetingFailed);
+        }
+        yard.getTargets().add(take);
+        return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+    }
+
+    /** Effects that give the chosen player something (batch 4: the Offerings' gifts). */
+    private static final java.util.Set<ApiType> GIFTS = java.util.EnumSet.of(ApiType.Token, ApiType.Draw,
+            ApiType.GainLife, ApiType.UntapAll, ApiType.Untap);
+
+    /**
+     * "Choose an opponent; you and that player each ..." with a gift for the chosen opponent (Sylvan Offering,
+     * Benevolent Offering, Intellectual Offering): Forge's AI took the first opponent, whatever their board. Gives the
+     * gift to the opponent whose board is weakest (ComputerUtil.evaluateBoardPosition). Null when the effects up to the
+     * next choice give that player nothing, or when the choice is not of opponents.
+     */
+    public static Player giftReceiver(final Player ai, final SpellAbility sa, final Iterable<Player> choices) {
+        if (sa.getApi() != ApiType.ChoosePlayer || !"Player.Opponent".equals(sa.getParam("Choices"))) {
+            return null;
+        }
+        boolean gift = false;
+        for (SpellAbility part = sa.getSubAbility(); part != null && part.getApi() != ApiType.ChoosePlayer;
+                part = part.getSubAbility()) {
+            final String who = part.getParamOrDefault("TokenOwner", "") + " " + part.getParamOrDefault("Defined", "")
+                    + " " + part.getParamOrDefault("ValidCards", "");
+            if (GIFTS.contains(part.getApi()) && who.contains("Chosen")) {
+                gift = true;
+            }
+        }
+        if (!gift) {
+            return null;
+        }
+        final forge.game.player.PlayerCollection opponents = new forge.game.player.PlayerCollection(choices)
+                .filter(p -> p.isOpponentOf(ai));
+        return opponents.isEmpty() ? null : opponents.min(forge.ai.AiPlayerPredicates.compareByBoardPosition);
+    }
+
+    /** Effects a trigger of its own does for it, so a copy does it again (batch 4). */
+    private static final java.util.Set<ApiType> WORTH_COPYING_FOR_ME = java.util.EnumSet.of(ApiType.Draw, ApiType.Token,
+            ApiType.GainLife, ApiType.PutCounter, ApiType.DealDamage, ApiType.Mana, ApiType.Dig, ApiType.Scry,
+            ApiType.ChangeZone, ApiType.CopyPermanent, ApiType.Pump);
+
+    /**
+     * "Copy target triggered ability you control" (Strionic Resonator, Kirol, Mister Fantastic): Forge's AI refused to
+     * copy any trigger. Targets its own trigger on the stack whose effect does it good (draws, makes tokens, gains life,
+     * puts counters, deals damage), unless twice the life it loses to that trigger leaves it at 0 or less. Null for
+     * other copies.
+     */
+    public static AiAbilityDecision copyOwnTrigger(final Player ai, final SpellAbility sa) {
+        if (sa.getApi() != ApiType.CopySpellAbility || !sa.usesTargeting()
+                || !"Triggered.YouCtrl".equals(sa.getParam("TargetType"))) {
+            return null;
+        }
+        SpellAbility best = null;
+        for (final forge.game.spellability.SpellAbilityStackInstance si : ai.getGame().getStack()) {
+            final SpellAbility s = si.getSpellAbility();
+            if (!s.isTrigger() || !ai.equals(s.getActivatingPlayer()) || !sa.canTargetSpellAbility(s)) {
+                continue;
+            }
+            final SpellAbility effect = s instanceof forge.game.trigger.WrappedAbility w ? w.getWrappedAbility() : s;
+            boolean good = false;
+            int lifeLost = 0;
+            for (SpellAbility part = effect; part != null; part = part.getSubAbility()) {
+                if (WORTH_COPYING_FOR_ME.contains(part.getApi())) {
+                    good = true;
+                }
+                if (part.getApi() == ApiType.LoseLife && "You".equals(part.getParamOrDefault("Defined", "You"))) {
+                    lifeLost += forge.game.ability.AbilityUtils.calculateAmount(part.getHostCard(),
+                            part.getParamOrDefault("LifeAmount", "1"), part);
+                }
+            }
+            if (good && ai.getLife() - 2 * lifeLost > 0) {
+                best = s;
+                break;
+            }
+        }
+        if (best == null) {
+            return new AiAbilityDecision(0, AiPlayDecision.TargetingFailed);
+        }
+        sa.resetTargets();
         sa.getTargets().add(best);
         return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
     }
@@ -937,7 +1432,9 @@ public final class CommanderCardsAi {
         final boolean wheel = sa.getApi() == ApiType.Discard && "Hand".equals(sa.getParam("Mode"))
                 && "Player".equals(sa.getParam("Defined")) && draw != null && draw.getApi() == ApiType.Draw;
         final boolean wipe = sa.getApi() == ApiType.DestroyAll && sa.getParamOrDefault("ValidCards", "").startsWith("Permanent");
-        return wheel || wipe;
+        // batch 4: casting what it exiled is the point of sacrificing it (Izzet Chemister)
+        final boolean castExiled = sa.getApi() == ApiType.Play && sa.getParamOrDefault("Valid", "").contains("ExiledWithSource");
+        return wheel || wipe || castExiled;
     }
 
     /** The sacrifice each decision of sacrificeFor chose, for the cost payment to make (as movePlanned, batch 1). */

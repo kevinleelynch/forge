@@ -99,7 +99,11 @@ public class ComputerUtilCost {
             if (part instanceof CostRemoveCounter remCounter) {
                 final CounterType type = remCounter.counter;
                 if (!part.payCostFromSource()) {
-                    if (type.is(CounterEnumType.P1P1)) {
+                    // commander-agents ai-cards 4: a creature that can spare the counter pays it (Ghave, Guru of Spores)
+                    if (type.is(CounterEnumType.P1P1) && forge.ai.ability.CommanderCardsAi.spareCounterCard(
+                            CardLists.getValidCards(sa.getActivatingPlayer().getCardsIn(remCounter.zone),
+                                    remCounter.getType().split(";"), sa.getActivatingPlayer(), source, sa),
+                            remCounter.getAbilityAmount(sa)) == null) {
                         return false;
                     }
                     continue;

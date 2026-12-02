@@ -22,6 +22,11 @@ public class CloneAi extends SpellAbilityAi {
 
     @Override
     protected AiAbilityDecision checkApiLogic(Player ai, SpellAbility sa) {
+        // commander-agents ai-cards 4: a copy until end of turn to attack with (Mirage Mirror)
+        final AiAbilityDecision copy = CommanderCardsAi.copyToAttack(ai, sa);
+        if (copy != null) {
+            return copy;
+        }
         final Card source = sa.getHostCard();
         final Game game = source.getGame();
 
@@ -252,6 +257,10 @@ public class CloneAi extends SpellAbilityAi {
      * @see forge.ai.SpellAbilityAi#checkPhaseRestrictions(forge.game.player.Player, forge.game.spellability.SpellAbility, forge.game.phase.PhaseHandler)
      */
     protected boolean checkPhaseRestrictions(final Player ai, final SpellAbility sa, final PhaseHandler ph) {
+        // commander-agents ai-cards 4: a copy to attack with decides its own moment (Mirage Mirror)
+        if (CommanderCardsAi.copiesToAttack(sa)) {
+            return true;
+        }
         // don't use instant speed clone abilities outside computers
         // Combat_Begin step
         if (!ph.is(PhaseType.COMBAT_BEGIN)

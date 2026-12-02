@@ -136,6 +136,11 @@ public class TokenAi extends SpellAbilityAi {
 
     @Override
     protected AiAbilityDecision checkApiLogic(final Player ai, final SpellAbility sa) {
+        // commander-agents ai-cards 4: a token paid with a spare +1/+1 counter (Ghave, Guru of Spores)
+        final AiAbilityDecision counter = CommanderCardsAi.tokenForCounter(ai, sa);
+        if (counter != null) {
+            return counter;
+        }
         // commander-agents ai-cards 3: tokens for a sacrificed creature's power (Ghoulcaller Gisa)
         final AiAbilityDecision sacrificed = CommanderCardsAi.sacrificeFor(ai, sa);
         if (sacrificed != null) {

@@ -89,6 +89,10 @@ public class PumpAi extends PumpAiBase {
 
     @Override
     protected boolean checkPhaseRestrictions(final Player ai, final SpellAbility sa, final PhaseHandler ph) {
+        // commander-agents ai-cards 4: Goblin Welder's swap decides its own moment
+        if (CommanderCardsAi.swapsArtifacts(sa)) {
+            return true;
+        }
         final Game game = ai.getGame();
         if (game.getStack().isEmpty()) {
             boolean isBeforeMyAttack = ph.getPhase().isBefore(PhaseType.COMBAT_DECLARE_ATTACKERS) && ph.isPlayerTurn(ai);
@@ -120,6 +124,21 @@ public class PumpAi extends PumpAiBase {
         final AiAbilityDecision moved = CommanderCardsAi.moveBadCounter(ai, sa);
         if (moved != null) {
             return moved;
+        }
+        // commander-agents ai-cards 4: persist for its creatures against a wipe on the stack (Cauldron of Souls)
+        final AiAbilityDecision persist = CommanderCardsAi.persistFromWipe(ai, sa);
+        if (persist != null) {
+            return persist;
+        }
+        // commander-agents ai-cards 4: swap artifacts between battlefield and graveyard (Goblin Welder)
+        final AiAbilityDecision swap = CommanderCardsAi.welderSwap(ai, sa);
+        if (swap != null) {
+            return swap;
+        }
+        // commander-agents ai-cards 4: flicker its enchanted creature away from removal (Flickerform)
+        final AiAbilityDecision flicker = CommanderCardsAi.flickerToSave(ai, sa);
+        if (flicker != null) {
+            return flicker;
         }
         // commander-agents ai-cards 3: a spell whose only effect is cascade (Throes of Chaos)
         if (CommanderCardsAi.cascadeOnly(sa)) {

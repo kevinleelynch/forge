@@ -43,6 +43,11 @@ public class EffectAi extends SpellAbilityAi {
         if (insight != null) {
             return insight;
         }
+        // commander-agents ai-cards 4: cast a creature from its graveyard this turn (Chainer, Nightmare Adept)
+        final AiAbilityDecision yard = CommanderCardsAi.castFromGraveyardEffect(ai, sa);
+        if (yard != null) {
+            return yard;
+        }
         final Game game = ai.getGame();
         final PhaseHandler phase = game.getPhaseHandler();
         boolean randomReturn = MyRandom.getRandom().nextFloat() <= .6667;

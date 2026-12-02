@@ -392,7 +392,10 @@ public class ComputerUtil {
                 }
             }
 
-            if (AiProfileUtil.getBoolProperty(ai, AiProps.SACRIFICE_DEFAULT_PREF_ENABLE)) {
+            // commander-agents ai-cards 4: a taught card pays with Forge's default choice, tokens and cheap creatures first
+            // (Eater of Hope), where the default profile leaves it off and refused every creature sacrifice
+            if (AiProfileUtil.getBoolProperty(ai, AiProps.SACRIFICE_DEFAULT_PREF_ENABLE)
+                    || activate != null && TaughtCards.taught(activate.getName())) {
                 // TODO combine these into a Valid check
                 int minCMC = AiProfileUtil.getIntProperty(ai, AiProps.SACRIFICE_DEFAULT_PREF_MIN_CMC);
                 int maxCMC = AiProfileUtil.getIntProperty(ai, AiProps.SACRIFICE_DEFAULT_PREF_MAX_CMC);
