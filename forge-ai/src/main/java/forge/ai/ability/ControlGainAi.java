@@ -303,6 +303,11 @@ public class ControlGainAi extends SpellAbilityAi {
         final Game game = ai.getGame();
 
         // Special card logic that is processed elsewhere
+        // commander-agents ai-cards 4: Zedruu's donate logic sits on its first part, not on this one
+        if (!sa.hasParam("AILogic") && sa.getParent() != null
+                && "DonateTargetPerm".equals(sa.getParent().getParam("AILogic"))) {
+            return SpecialCardAi.Donate.considerDonatingPermanent(ai, sa);
+        }
         if (sa.hasParam("AILogic")) {
             if ("DonateTargetPerm".equals(sa.getParam("AILogic"))) {
                 // Donate step 2 - target a donatable permanent.

@@ -17,6 +17,11 @@ public class AnimateAllAi extends SpellAbilityAi {
         if (open != null) {
             return open;
         }
+        // commander-agents ai-cards 4: blank an opponent's lethal attack (Sudden Spoiling)
+        final AiAbilityDecision answer = CommanderCardsAi.answerLethalAttack(aiPlayer, sa);
+        if (answer != null) {
+            return answer;
+        }
         // commander-agents ai-cards 2: "X: creatures you control become X/X" after blockers (Mirror Entity)
         final AiAbilityDecision pump = CommanderCardsAi.mirrorPump(aiPlayer, sa);
         if (pump != null) {

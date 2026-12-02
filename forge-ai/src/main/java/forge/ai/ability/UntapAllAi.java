@@ -18,6 +18,11 @@ public class UntapAllAi extends SpellAbilityAi {
     @Override
     protected AiAbilityDecision canPlay(Player aiPlayer, SpellAbility sa) {
         // commander-agents ai-cards 3: exchange its creatures with an opponent's for its attack (Reins of Power)
+        // commander-agents ai-cards 4: end an opponent's lethal attack (Merciful Mandate)
+        final AiAbilityDecision answer = CommanderCardsAi.answerLethalAttack(aiPlayer, sa);
+        if (answer != null) {
+            return answer;
+        }
         final AiAbilityDecision taught = CommanderCardsAi.swapArmies(aiPlayer, sa);
         if (taught != null) {
             return taught;
