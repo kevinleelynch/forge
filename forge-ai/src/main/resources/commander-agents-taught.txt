@@ -184,3 +184,52 @@ Jace's Archivist
 Merciful Mandate
 Sudden Spoiling
 Zedruu the Greathearted
+# Batches 5 and 6 (2026-12-01): passing as taught at the first measurement, Flat Monte Carlo off; flags removed.
+Carnage Altar
+Carpet of Flowers
+Conspiracy
+Dawn's Reflection
+Dregs of Sorrow
+Embercleave
+Evolution Charm
+Evolutionary Leap
+Firespout
+Flickering Ward
+Fortitude
+Fungal Reaches
+Gift of Doom
+Grab the Reins
+Grell Philosopher
+Grixis Charm
+Immoral Bargain
+Innocent Blood
+Jund Charm
+Magmatic Insight
+Marauding Raptor
+Market Festival
+Myojin of Life's Web
+Myojin of Seeing Winds
+Night Soil
+Oubliette
+Polymorphist's Jest
+Profane Transfusion
+Promise of Power
+Psionic Ritual
+Quagmire Druid
+Radiant Flames
+Reshape
+Sanctum of Eternity
+Sandstone Needle
+Snakeform
+Springjack Pasture
+Stronghold Assassin
+Surreal Memoir
+Sylvan Library
+Trash for Treasure
+Turn to Frog
+Vedalken Plotter
+Verdant Haven
+Wake the Dead
+Whispering Madness
+Winter, Cynical Opportunist
+Xenagos, the Reveler
