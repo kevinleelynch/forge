@@ -470,7 +470,10 @@ public final class CommanderCardsAi {
         boolean graveyardCreatures = false;
         for (final String name : sa.getParam("StaticAbilities").split(",")) {
             final String st = host.getSVar(name.strip());
-            if (st.contains("MayPlay$ True") && st.contains("AffectedZone$ Graveyard") && st.contains("Creature")) {
+            // the creature may be named by the static (Chainer) or by the target (Havengul Lich)
+            final boolean creature = st.contains("Creature") || sa.usesTargeting()
+                    && "Graveyard".equals(sa.getParam("TgtZone")) && sa.getParamOrDefault("ValidTgts", "").startsWith("Creature");
+            if (st.contains("MayPlay$ True") && st.contains("AffectedZone$ Graveyard") && creature) {
                 graveyardCreatures = true;
             }
         }
@@ -2042,6 +2045,38 @@ public final class CommanderCardsAi {
 
     /** What a vanilla 2/2 is worth (ComputerUtilCard.evaluateCreature of Grizzly Bears, about 160). */
     static final int BEAR_WORTH = 160;
+
+    /**
+     * A spell that answers an attack (Sudden Spoiling: an attacking player's creatures become 0/2 without abilities;
+     * Merciful Mandate: untap its creatures and end the combat): Forge's AI held them through a lethal attack. Casts
+     * when an opponent attacks it and the combat puts its life in danger, aiming at the attacking player; holds
+     * otherwise. Null for other spells.
+     */
+    public static AiAbilityDecision answerLethalAttack(final Player ai, final SpellAbility sa) {
+        boolean endsCombat = false;
+        for (SpellAbility part = sa; part != null; part = part.getSubAbility()) {
+            endsCombat |= part.getApi() == ApiType.EndCombatPhase;
+        }
+        final boolean blanks = sa.getApi() == ApiType.AnimateAll && sa.usesTargeting() && "True".equals(sa.getParam("RemoveAllAbilities"))
+                && sa.getTargetRestrictions().canTgtPlayer();
+        if (!sa.isSpell() || !(blanks || sa.getApi() == ApiType.UntapAll && endsCombat)) {
+            return null;
+        }
+        final forge.game.combat.Combat combat = ai.getGame().getCombat();
+        final boolean danger = combat != null && combat.getAttackingPlayer().isOpponentOf(ai)
+                && !combat.getAttackersOf(ai).isEmpty() && forge.ai.ComputerUtilCombat.lifeInDanger(ai, combat);
+        if (!danger) {
+            return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+        }
+        if (blanks) {
+            sa.resetTargets();
+            if (!sa.canTarget(combat.getAttackingPlayer())) {
+                return new AiAbilityDecision(0, AiPlayDecision.TargetingFailed);
+            }
+            sa.getTargets().add(combat.getAttackingPlayer());
+        }
+        return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+    }
 
     /** Whether c stops its controller's opponents from losing (Abyssal Persecutor). */
     static boolean stopsOpponentsLosing(final Card c) {
