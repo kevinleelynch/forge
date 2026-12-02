@@ -2780,51 +2780,68 @@ public final class CommanderCardsAi {
         final boolean count = "X".equals(sa.getParam("TargetMin")) || "X".equals(sa.getParam("TargetMax"));
         // narrowed by the scan: control spells, and moves out of a graveyard (more is better there); not bounces or
         // exiles of X permanents, where Forge could then be forced onto its own
-        final boolean fromGraveyard = sa.getApi() == ApiType.ChangeZone && "Graveyard".equals(sa.getParam("Origin"));
-        if (xs == 0 || !upTo && !exactly && !count || sa.getApi() != ApiType.GainControl && !fromGraveyard) {
+        // final review: graveyard moves only onto the battlefield, or exiled to be copied (Hour of Eternity); not exiles
+        // or returns to hand, where the most valuable first is the wrong order (Midnight Ritual, Rats' Feast, Long Rest)
+        final SpellAbility next = sa.getSubAbility();
+        final boolean fromGraveyard = sa.getApi() == ApiType.ChangeZone && "Graveyard".equals(sa.getParam("Origin"))
+                && ("Battlefield".equals(sa.getParam("Destination"))
+                    || next != null && (next.getApi() == ApiType.Clone || next.getApi() == ApiType.CopyPermanent));
+        if (xs == 0 || !upTo && !exactly && !count || sa.getApi() != ApiType.GainControl && !fromGraveyard
+                || fromGraveyard && exactly) {
             return null;
         }
         final int most = forge.ai.ComputerUtilMana.determineLeftoverMana(sa, ai, false); // already X, however many X
         if (most < 1) {
             return new AiAbilityDecision(0, AiPlayDecision.CantAffordX);
         }
+        if (fromGraveyard) {
+            sa.setXManaCostPaid(most);
+            // final review: only when every card it could target is its own (a spell that may take from any
+            // graveyard stays Forge's); each target checked as it is added (different mana values: Agadeem's Awakening)
+            final CardCollection any = CardLists.filter(ai.getGame().getCardsIn(ZoneType.Graveyard), sa::canTarget);
+            if (any.anyMatch(c -> !c.getOwner().equals(ai))) {
+                return null;
+            }
+            final java.util.List<Card> dead = new java.util.ArrayList<>(any);
+            dead.sort((a, b) -> b.getCMC() - a.getCMC());
+            sa.resetTargets();
+            for (final Card c : dead) {
+                if (sa.getTargets().size() < most && sa.canTarget(c)) {
+                    sa.getTargets().add(c);
+                }
+            }
+            // final review: X is the count only where the count is X (Hour of Eternity); where X is a mana value limit
+            // (Dance of the Manse) it stays the most it can pay, or its own targets would no longer qualify
+            if ("X".equals(sa.getParam("TargetMin"))) {
+                sa.setXManaCostPaid(sa.getTargets().size());
+            }
+            if (sa.getTargets().isEmpty() || !sa.isTargetNumberValid()) {
+                sa.resetTargets();
+                return new AiAbilityDecision(0, AiPlayDecision.TargetingFailed);
+            }
+            return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+        }
         if (!exactly) {
             int x = most;
             if (count) {
+                // final review: only the opponents' permanents count (Mass Manipulation)
                 sa.setXManaCostPaid(most);
-                final java.util.List<ZoneType> zones = ZoneType.listValueOf(sa.getParamOrDefault("TgtZone",
-                        sa.getParamOrDefault("Origin", "Battlefield")));
-                x = Math.min(most, (int) ai.getGame().getCardsIn(zones).stream().filter(sa::canTarget).count());
+                x = Math.min(most, (int) ai.getGame().getCardsIn(ZoneType.Battlefield).stream()
+                        .filter(c -> c.getController().isOpponentOf(ai) && sa.canTarget(c)).count());
             }
             if (x < 1) {
                 return new AiAbilityDecision(0, AiPlayDecision.TargetingFailed);
             }
             sa.setXManaCostPaid(x);
-            if (fromGraveyard) {
-                // Forge's graveyard path adds one target where these take up to X (or exactly X): choose them here, the
-                // most valuable first, from its own graveyard
-                final java.util.List<Card> dead = new java.util.ArrayList<>(CardLists.filter(
-                        ai.getCardsIn(ZoneType.Graveyard), sa::canTarget));
-                dead.sort((a, b) -> b.getCMC() - a.getCMC());
-                sa.resetTargets();
-                for (final Card c : dead) {
-                    if (sa.getTargets().size() < x) {
-                        sa.getTargets().add(c);
-                    }
-                }
-                if (sa.getTargets().isEmpty() || !sa.isTargetNumberValid()) {
-                    sa.resetTargets();
-                    return new AiAbilityDecision(0, AiPlayDecision.TargetingFailed);
-                }
-                return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
-            }
             return null;
         }
         Card best = null;
         for (int x = 0; x <= most; x++) {
             sa.setXManaCostPaid(x);
             for (final Card c : ai.getGame().getCardsIn(ZoneType.Battlefield)) {
-                if (c.isCreature() && c.getController().isOpponentOf(ai) && sa.canTarget(c) && (best == null || worth(c) > worth(best))) {
+                // final review: not a creature Forge's control AI would then refuse (a card it cannot play well)
+                if (c.isCreature() && c.getController().isOpponentOf(ai) && sa.canTarget(c)
+                        && !forge.ai.ComputerUtilCard.isCardRemAIDeck(c) && (best == null || worth(c) > worth(best))) {
                     best = c;
                 }
             }
