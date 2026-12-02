@@ -6,5 +6,4 @@ SVar:DBChooseColor:DB$ ChooseColor | Defined$ Remembered | AILogic$ MostProminen
 SVar:FilterForExile:DB$ Pump | RememberObjects$ Valid Permanent.RememberedPlayerCtrl+MonoColor+ChosenColor
 SVar:ExileAll:DB$ ChangeZoneAll | Origin$ Battlefield | Destination$ Exile | ChangeType$ Card.nonColorless+!IsRemembered | SubAbility$ DBCleanup | SpellDescription$ Then exile each permanent unless it's colorless or it's only the color its controller chose.
 SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True
-AI:RemoveDeck:All
 Oracle:Each player chooses a color. Then exile each permanent unless it's colorless or it's only the color its controller chose.
