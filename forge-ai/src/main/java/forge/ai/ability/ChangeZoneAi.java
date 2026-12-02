@@ -699,6 +699,11 @@ public class ChangeZoneAi extends SpellAbilityAi {
      * @return a boolean.
      */
     private static AiAbilityDecision knownOriginCanPlayAI(final Player ai, final SpellAbility sa) {
+        // commander-agents ai-cards 7b: creatures back during an opponent's combat only as blockers (Wake the Dead)
+        final AiAbilityDecision needed = CommanderCardsAi.onlyWhenNeeded(ai, sa);
+        if (needed != null) {
+            return needed;
+        }
         // Retrieve either this card, or target Cards in Graveyard
 
         final List<ZoneType> origin = Lists.newArrayList();

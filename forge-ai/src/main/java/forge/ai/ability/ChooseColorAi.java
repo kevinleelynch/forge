@@ -26,6 +26,11 @@ public class ChooseColorAi extends SpellAbilityAi {
         if (weighed != null) {
             return weighed;
         }
+        // commander-agents ai-cards 7b: preventing a color's damage only against an attack or a threat (Prismatic Strands)
+        final AiAbilityDecision needed = CommanderCardsAi.onlyWhenNeeded(ai, sa);
+        if (needed != null) {
+            return needed;
+        }
         final Game game = ai.getGame();
         final String sourceName = ComputerUtilAbility.getAbilitySourceName(sa);
         final PhaseHandler ph = game.getPhaseHandler();

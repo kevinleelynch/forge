@@ -16,6 +16,11 @@ public class FlipCoinAi extends SpellAbilityAi {
      */
     @Override
     protected AiAbilityDecision checkApiLogic(Player ai, SpellAbility sa) {
+        // commander-agents ai-cards 7b: a flip that saves or sacrifices its source, only when it is threatened
+        final AiAbilityDecision needed = CommanderCardsAi.onlyWhenNeeded(ai, sa);
+        if (needed != null) {
+            return needed;
+        }
         if (sa.hasParam("AILogic")) {
             String ailogic = sa.getParam("AILogic");
             if (ailogic.equals("PhaseOut")) {
