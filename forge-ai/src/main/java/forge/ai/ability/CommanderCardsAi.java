@@ -591,6 +591,40 @@ public final class CommanderCardsAi {
                 : new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
     }
 
+    /** Final round 1: the cards a Myojin's draw must bring to spend the counter that keeps it indestructible. */
+    static final int DIVINITY_DRAW = 5;
+    /** Final round 1: the mana value of creature cards a Myojin must put from hand to spend that counter. */
+    static final int DIVINITY_PUT = 8;
+
+    /**
+     * Final round 1 (Myojin of Seeing Winds, Myojin of Life's Web): the divinity counter is the Myojin's
+     * indestructibility, so it is spent only for a big gain: five cards or more, or creature cards from hand worth eight
+     * mana or more. The other divinity abilities (the wipes, the discard) keep Forge's own decision.
+     */
+    public static boolean divinityWorthSpending(final SpellAbility sa) {
+        final Card source = sa.getHostCard();
+        if (sa.getApi() == ApiType.Draw) {
+            return forge.game.ability.AbilityUtils.calculateAmount(source, sa.getParamOrDefault("NumCards", "1"), sa)
+                    >= DIVINITY_DRAW;
+        }
+        if (sa.getApi() == ApiType.ChangeZone && "Hand".equals(sa.getParam("Origin"))
+                && "Battlefield".equals(sa.getParam("Destination"))) {
+            return CardLists.filter(sa.getActivatingPlayer().getCardsIn(ZoneType.Hand), Card::isCreature).stream()
+                    .mapToInt(Card::getCMC).sum() >= DIVINITY_PUT;
+        }
+        return true;
+    }
+
+    /**
+     * Final round 1: an ability whose cost removes a divinity counter for too little (Myojin of Life's Web), for the
+     * effect AIs that never check a counter removal cost.
+     */
+    public static boolean spendsDivinityForLittle(final SpellAbility sa) {
+        return sa.getPayCosts() != null && sa.getPayCosts().getCostParts().stream()
+                .anyMatch(p -> p instanceof forge.game.cost.CostRemoveCounter r && r.counter.is(forge.game.card.CounterEnumType.DIVINITY))
+                && !divinityWorthSpending(sa);
+    }
+
     /**
      * The creature that pays "remove N +1/+1 counters from a creature you control" (Ghave, Guru of Spores) and lives:
      * the one with the most counters among those left with toughness 1 or more. Null when none can spare them.
