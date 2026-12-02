@@ -197,11 +197,9 @@ Firespout
 Fortitude
 Fungal Reaches
 Gift of Doom
-Grab the Reins
 Grell Philosopher
 Grixis Charm
 Immoral Bargain
-Innocent Blood
 Jund Charm
 Magmatic Insight
 Marauding Raptor
@@ -230,3 +228,33 @@ Vedalken Plotter
 Verdant Haven
 Whispering Madness
 Xenagos, the Reveler
+# Final round 1 (2026-12-02): abilities and choices examined, all cases passing; or nothing left to decide
+Crown of Doom
+Djinn of Wishes
+Drawn from Dreams
+Eight-and-a-Half-Tails
+Eye of Doom
+Flickering Ward
+Glasses of Urza
+Improbable Alliance
+Jar of Eyeballs
+Long-Term Plans
+Manascape Refractor
+Marath, Will of the Wild
+Marsh Flitter
+Nahiri, the Lithomancer
+Ob Nixilis of the Black Oath
+Obscuring Aether
+Opposition
+Overcharged Amalgam
+Plague Boiler
+Putrid Imp
+Read the Runes
+Shared Fate
+Skirge Familiar
+Soothsaying
+Squallmonger
+Taigam, Sidisi's Hand
+Vault 21: House Gambit
+Vizier of Tumbling Sands
+Winter, Cynical Opportunist
