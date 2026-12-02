@@ -16,6 +16,11 @@ public class ChooseColorAi extends SpellAbilityAi {
 
     @Override
     protected AiAbilityDecision checkApiLogic(Player ai, SpellAbility sa) {
+        // commander-agents ai-cards 4: protection only for a threatened creature (Brave the Elements)
+        final AiAbilityDecision protect = CommanderCardsAi.protectWhenThreatened(ai, sa);
+        if (protect != null) {
+            return protect;
+        }
         final Game game = ai.getGame();
         final String sourceName = ComputerUtilAbility.getAbilitySourceName(sa);
         final PhaseHandler ph = game.getPhaseHandler();

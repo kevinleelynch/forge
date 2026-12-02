@@ -89,8 +89,8 @@ public class PumpAi extends PumpAiBase {
 
     @Override
     protected boolean checkPhaseRestrictions(final Player ai, final SpellAbility sa, final PhaseHandler ph) {
-        // commander-agents ai-cards 4: Goblin Welder's swap decides its own moment
-        if (CommanderCardsAi.swapsArtifacts(sa)) {
+        // commander-agents ai-cards 4: Goblin Welder's swap and a player target carrier decide their own moment
+        if (CommanderCardsAi.swapsArtifacts(sa) || CommanderCardsAi.carriesPlayerTarget(sa)) {
             return true;
         }
         final Game game = ai.getGame();
@@ -129,6 +129,21 @@ public class PumpAi extends PumpAiBase {
         final AiAbilityDecision persist = CommanderCardsAi.persistFromWipe(ai, sa);
         if (persist != null) {
             return persist;
+        }
+        // commander-agents ai-cards 4: clear the blockers for a lethal attack (Wave of Indifference)
+        final AiAbilityDecision noBlock = CommanderCardsAi.cantBlockForLethal(ai, sa);
+        if (noBlock != null) {
+            return noBlock;
+        }
+        // commander-agents ai-cards 4: a pump that only targets a player (Recurring Insight, Suffer the Past)
+        final AiAbilityDecision carrier = CommanderCardsAi.playerTargetCarrier(ai, sa);
+        if (carrier != null) {
+            return carrier;
+        }
+        // commander-agents ai-cards 4: sacrifice itself to shrink a creature to death (Phyrexian Plaguelord)
+        final AiAbilityDecision itself = CommanderCardsAi.sacrificeItselfToRemove(ai, sa);
+        if (itself != null) {
+            return itself;
         }
         // commander-agents ai-cards 4: swap artifacts between battlefield and graveyard (Goblin Welder)
         final AiAbilityDecision swap = CommanderCardsAi.welderSwap(ai, sa);

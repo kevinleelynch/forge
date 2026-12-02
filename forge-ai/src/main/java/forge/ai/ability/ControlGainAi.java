@@ -52,6 +52,11 @@ import java.util.Map;
 public class ControlGainAi extends SpellAbilityAi {
     @Override
     protected AiAbilityDecision canPlay(final Player ai, final SpellAbility sa) {
+        // commander-agents ai-cards 4: borrow the biggest army for a turn (Call for Aid)
+        final AiAbilityDecision army = CommanderCardsAi.borrowArmy(ai, sa);
+        if (army != null) {
+            return army;
+        }
         final List<String> lose = Lists.newArrayList();
 
         if (sa.hasParam("LoseControl")) {

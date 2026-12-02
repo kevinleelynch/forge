@@ -53,6 +53,11 @@ public class PermanentAi extends SpellAbilityAi {
         if (wipe != null) {
             return wipe;
         }
+        // commander-agents ai-cards 4: enter damage that kills more of its own than the opponents (Magma Giant)
+        final AiAbilityDecision burn = CommanderCardsAi.enterDamageAll(ai, sa);
+        if (burn != null) {
+            return burn;
+        }
 
         // check on legendary
         if (!source.ignoreLegendRule() && ai.isCardInPlay(source.getName())) {

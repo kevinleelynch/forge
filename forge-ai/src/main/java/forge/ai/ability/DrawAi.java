@@ -47,6 +47,11 @@ public class DrawAi extends SpellAbilityAi {
         if (taught != null) {
             return taught;
         }
+        // commander-agents ai-cards 4: each player draws X only to deck an opponent (Skyscribing)
+        final AiAbilityDecision each = CommanderCardsAi.eachPlayerDrawsX(ai, sa);
+        if (each != null) {
+            return each;
+        }
         Card hostCard = sa.getHostCard();
         PhaseHandler ph = ai.getGame().getPhaseHandler();
         boolean aboutToBeMyTurn = ph.isPlayerNextTurn(ai) && ph.is(PhaseType.END_OF_TURN);
@@ -258,6 +263,11 @@ public class DrawAi extends SpellAbilityAi {
 
     @Override
     public AiAbilityDecision chkDrawback(Player ai, SpellAbility sa) {
+        // commander-agents ai-cards 4: the draw a player target carrier already decided (Recurring Insight)
+        if (sa.getParent() != null && CommanderCardsAi.carriesPlayerTarget(sa.getParent())
+                && !sa.getParent().getTargets().isEmpty()) {
+            return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+        }
         if (targetAI(ai, sa, sa.isTrigger() && sa.getHostCard().isInPlay())) {
             return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
         }

@@ -1132,6 +1132,12 @@ public class ComputerUtilCard {
         Player ai = sa.getActivatingPlayer();
         final Game game = ai.getGame();
         Player opp = ai.getStrongestOpponent();
+        // commander-agents ai-cards 4: protection from the color of the spell that threatens (Brave the Elements)
+        final String threat = forge.ai.ability.CommanderCardsAi.threatColor(ai, sa, colorChoices);
+        if (threat != null) {
+            chosen.add(threat);
+            return chosen;
+        }
         if (sa.hasParam("AILogic")) {
             final String logic = sa.getParam("AILogic");
 

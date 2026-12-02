@@ -1285,6 +1285,11 @@ public class AttachAi extends SpellAbilityAi {
      * @return the card
      */
     private static Card attachToCardAIPreferences(final Player aiPlayer, final SpellAbility sa, final boolean mandatory) {
+        // commander-agents ai-cards 4: an aura that sacrifices its creature goes on one it can spare (Breath of Fury)
+        final Card spare = CommanderCardsAi.attachToSpare(aiPlayer, sa);
+        if (spare != null) {
+            return spare;
+        }
         // TODO AttachSource is currently set for the Source of the Spell, but
         // at some point can support attaching a different card
         Card attachSource = sa.getHostCard();

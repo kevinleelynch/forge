@@ -29,6 +29,11 @@ public class PlayAi extends SpellAbilityAi {
 
     @Override
     protected AiAbilityDecision checkApiLogic(final Player ai, final SpellAbility sa) {
+        // commander-agents ai-cards 4: recast the best spell from an opponent's graveyard, never a wipe (Memory Plunder)
+        final AiAbilityDecision recast = CommanderCardsAi.recastBest(ai, sa);
+        if (recast != null) {
+            return recast;
+        }
         final String logic = sa.getParamOrDefault("AILogic", "");
 
         final Game game = ai.getGame();

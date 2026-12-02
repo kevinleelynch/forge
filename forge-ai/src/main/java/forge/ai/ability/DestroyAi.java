@@ -105,6 +105,11 @@ public class DestroyAi extends SpellAbilityAi {
 
     @Override
     protected AiAbilityDecision checkApiLogic(final Player ai, final SpellAbility sa) {
+        // commander-agents ai-cards 4: sacrifice itself only for a permanent worth as much (Kami of Ancient Law)
+        final AiAbilityDecision itself = CommanderCardsAi.sacrificeItselfToRemove(ai, sa);
+        if (itself != null) {
+            return itself;
+        }
         final Card source = sa.getHostCard();
         final boolean noRegen = sa.hasParam("NoRegen");
         final String logic = sa.getParam("AILogic");
