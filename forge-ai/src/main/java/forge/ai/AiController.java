@@ -1034,6 +1034,10 @@ public class AiController {
             return canPlaySa(((WrappedAbility) sa).getWrappedAbility());
         }
 
+        // commander-agents ai-cards 4: sacrifice its Abyssal Persecutor when an opponent sits at 0 life
+        if (forge.ai.ability.CommanderCardsAi.sacrificeToWin(player, sa)) {
+            return AiPlayDecision.WillPlay;
+        }
         // commander-agents ai-cards 4: flash onto its threatened commander (Timely Ward)
         if (!sa.canCastTiming(player) && !forge.ai.ability.CommanderCardsAi.flashOntoCommander(player, sa)) {
             return AiPlayDecision.TimingRestrictions;

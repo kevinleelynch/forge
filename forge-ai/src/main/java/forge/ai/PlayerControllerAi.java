@@ -351,6 +351,11 @@ public class PlayerControllerAi extends PlayerController {
 
     @Override
     public CardCollectionView choosePermanentsToSacrifice(SpellAbility sa, int min, int max, CardCollectionView validTargets, String message) {
+        // commander-agents ai-cards 4: sacrifice for cards only what costs next to nothing (God-Eternal Bontu)
+        final CardCollection forCards = forge.ai.ability.CommanderCardsAi.sacrificeForCards(player, sa, validTargets, max);
+        if (forCards != null && forCards.size() >= min) {
+            return forCards;
+        }
         return ComputerUtil.choosePermanentsToSacrifice(player, validTargets, max, sa, false, min == 0);
     }
 
@@ -793,6 +798,11 @@ public class PlayerControllerAi extends PlayerController {
 
     @Override
     public String chooseSomeType(String kindOfType, SpellAbility sa, Collection<String> validTypes, boolean isOptional) {
+        // commander-agents ai-cards 4: the card type the opponents use most and it least (Archon of Valor's Reach)
+        final String ban = forge.ai.ability.CommanderCardsAi.typeToBan(player, sa, validTypes);
+        if (ban != null) {
+            return ban;
+        }
         String chosen = ComputerUtil.chooseSomeType(player, kindOfType, sa, validTypes);
         if (StringUtils.isBlank(chosen) && !validTypes.isEmpty()) {
             chosen = validTypes.iterator().next();

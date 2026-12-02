@@ -21,6 +21,11 @@ public class ChoosePlayerAi extends SpellAbilityAi {
         if (sa.isSpell() && sa.costHasManaX() && forge.ai.ComputerUtilCost.setMaxXValue(sa, ai, false) <= 0) {
             return new AiAbilityDecision(0, AiPlayDecision.CantAffordX);
         }
+        // commander-agents ai-cards 4: a shared sacrifice only when the opponent loses more (Infernal Offering)
+        final AiAbilityDecision offering = CommanderCardsAi.offeringWorth(ai, sa);
+        if (offering != null) {
+            return offering;
+        }
         return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
     }
 
@@ -40,6 +45,11 @@ public class ChoosePlayerAi extends SpellAbilityAi {
         final Player gift = CommanderCardsAi.giftReceiver(ai, sa, choices);
         if (gift != null) {
             return gift;
+        }
+        // commander-agents ai-cards 4: Infernal Offering sends its sacrifice and its return to the right opponents
+        final Player offered = CommanderCardsAi.offeringOpponent(ai, sa, choices);
+        if (offered != null) {
+            return offered;
         }
         Player chosen = null;
         if (sa.hasParam("Protect")) {

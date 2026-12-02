@@ -149,6 +149,12 @@ public class ChangeZoneAi extends SpellAbilityAi {
         // exiling for later (Izzet Chemister), and returns paid for with creatures (Champion of Stray Souls)
         AiAbilityDecision taught = CommanderCardsAi.graveyardForSelf(aiPlayer, sa);
         if (taught == null) {
+            taught = CommanderCardsAi.recastBest(aiPlayer, sa); // Mizzix's Mastery, Spelltwine
+        }
+        if (taught == null) {
+            taught = CommanderCardsAi.polymorphAway(aiPlayer, sa); // Proteus Staff
+        }
+        if (taught == null) {
             taught = CommanderCardsAi.exileForLater(aiPlayer, sa);
         }
         if (taught == null) {

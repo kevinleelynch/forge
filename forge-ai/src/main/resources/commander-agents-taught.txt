@@ -147,3 +147,35 @@ Perpetual Timepiece
 Selvala, Explorer Returned
 Strionic Resonator
 Timely Ward
+Angel of Salvation
+Archon of Valor's Reach
+Aven Mimeomancer
+Bogardan Dragonheart
+Brave the Elements
+Breath of Fury
+Call for Aid
+God-Eternal Bontu
+Grimoire of the Dead
+Havenwood Battleground
+Incite Rebellion
+Infernal Offering
+Intellectual Offering
+Kami of Ancient Law
+Magma Giant
+Memory Plunder
+Mirror of the Forebears
+Mizzix's Mastery
+Phyrexian Plaguelord
+Prophetic Ravings
+Proteus Staff
+Recurring Insight
+Scrap Mastery
+Shared Trauma
+Skyscribing
+Slobad, Goblin Tinkerer
+Spelltwine
+Suffer the Past
+Sylvan Safekeeper
+Wave of Indifference
+Wild Guess
+Abyssal Persecutor

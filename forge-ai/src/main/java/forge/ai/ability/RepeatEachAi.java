@@ -100,7 +100,14 @@ public class RepeatEachAi extends SpellAbilityAi {
 
         // commander-agents ai-cards: two shapes judged instead of always played (Rakdos Charm, Tragic Arrogance)
         if (logic == null) {
-            final AiAbilityDecision ours = CommanderCardsAi.repeatEach(aiPlayer, sa);
+            AiAbilityDecision ours = CommanderCardsAi.repeatEach(aiPlayer, sa);
+            // commander-agents ai-cards 4: Incite Rebellion and Shared Trauma weighed for each player
+            if (ours == null) {
+                ours = CommanderCardsAi.eachPlayerOwnCount(aiPlayer, sa);
+            }
+            if (ours == null) {
+                ours = CommanderCardsAi.joinForcesMill(aiPlayer, sa);
+            }
             if (ours != null) {
                 return ours;
             }

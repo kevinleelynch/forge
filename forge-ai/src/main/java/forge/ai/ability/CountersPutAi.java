@@ -131,6 +131,11 @@ public class CountersPutAi extends CountersAi {
         if (taught != null) {
             return taught;
         }
+        // commander-agents ai-cards 4: a feather counter shrinks an opponent's big creature (Aven Mimeomancer)
+        final AiAbilityDecision feather = CommanderCardsAi.featherShrink(ai, sa);
+        if (feather != null) {
+            return feather;
+        }
         // AI needs to be expanded, since this function can be pretty complex
         // based on what the expected targets could be
         final Cost abCost = sa.getPayCosts();
@@ -742,6 +747,11 @@ public class CountersPutAi extends CountersAi {
 
     @Override
     protected AiAbilityDecision doTriggerNoCost(Player ai, SpellAbility sa, boolean mandatory) {
+        // commander-agents ai-cards 4: a feather counter shrinks an opponent's big creature (Aven Mimeomancer)
+        final AiAbilityDecision feather = CommanderCardsAi.featherShrink(ai, sa);
+        if (feather != null && (feather.willingToPlay() || !mandatory)) {
+            return feather;
+        }
         final SpellAbility root = sa.getRootAbility();
         final Card source = sa.getHostCard();
         final String aiLogic = sa.getParam("AILogic");

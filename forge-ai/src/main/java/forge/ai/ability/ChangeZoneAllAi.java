@@ -25,6 +25,11 @@ public class ChangeZoneAllAi extends SpellAbilityAi {
         if (taught != null) {
             return taught;
         }
+        // commander-agents ai-cards 4: every player's artifacts swapped with their graveyard's (Scrap Mastery)
+        final AiAbilityDecision scrap = CommanderCardsAi.artifactSwapAll(ai, sa);
+        if (scrap != null) {
+            return scrap;
+        }
         // Change Zone All, can be any type moving from one zone to another
         final Cost abCost = sa.getPayCosts();
         final Card source = sa.getHostCard();
