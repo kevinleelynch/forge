@@ -29,6 +29,11 @@ public class ChooseCardAi extends SpellAbilityAi {
         if (bought != null) {
             return bought;
         }
+        // commander-agents ai-cards 7a: each player keeps a few and sacrifices the rest, weighed (Single Combat)
+        final AiAbilityDecision weighed = CommanderCardsAi.symmetricLosses(ai, sa);
+        if (weighed != null) {
+            return weighed;
+        }
         if (sa.usesTargeting()) {
             sa.resetTargets();
             // search targetable Opponents

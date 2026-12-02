@@ -2504,6 +2504,132 @@ public final class CommanderCardsAi {
             final boolean worth = theyLose >= lostKeepingOneOfEach(ai) + LOSE_MORE_BY;
             return new AiAbilityDecision(worth ? 100 : 0, worth ? AiPlayDecision.WillPlay : AiPlayDecision.CantPlayAi);
         }
+        // final round 2: each player returns the creature cards of the type it chooses from its graveyard
+        // (Patriarch's Bidding): worth it when it gains MARGIN more than the opponents together
+        if (sa.hasParam("RepeatPlayers") && repeat.getApi() == ApiType.ChooseType && after != null
+                && after.getApi() == ApiType.ChangeZoneAll && "Graveyard".equals(after.getParam("Origin"))
+                && "Battlefield".equals(after.getParam("Destination"))) {
+            return weighed(-bestTypeInGraveyard(ai), ai, p -> -bestTypeInGraveyard(p));
+        }
+        // final round 2: each player keeps only colorless permanents and those of the one color it chooses
+        // (Selective Obliteration)
+        if (sa.hasParam("RepeatPlayers") && repeat.getApi() == ApiType.ChooseColor && after != null
+                && after.getApi() == ApiType.ChangeZoneAll && "Exile".equals(after.getParam("Destination"))) {
+            return weighed(lostKeepingOneColor(ai), ai, CommanderCardsAi::lostKeepingOneColor);
+        }
+        return null;
+    }
+
+    /**
+     * Final round 2: a symmetric spell is worth casting when the opponents together lose MARGIN more than it does. Its
+     * own loss is given; each opponent's comes from the function (a gain counts as a negative loss).
+     */
+    static AiAbilityDecision weighed(final int mine, final Player ai, final java.util.function.ToIntFunction<Player> loss) {
+        int theirs = 0;
+        for (final Player opp : ai.getOpponents()) {
+            theirs += loss.applyAsInt(opp);
+        }
+        return theirs - mine >= MARGIN ? new AiAbilityDecision(100, AiPlayDecision.WillPlay)
+                : new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+    }
+
+    /** The worth of the creature cards of the best single type in a player's graveyard (what it returns). */
+    static int bestTypeInGraveyard(final Player p) {
+        final CardCollection dead = CardLists.filter(p.getCardsIn(ZoneType.Graveyard), Card::isCreature);
+        int best = 0;
+        for (final Card c : dead) {
+            for (final String type : c.getType().getCreatureTypes()) {
+                final int sum = CardLists.filter(dead, d -> d.getType().hasCreatureType(type)).stream()
+                        .mapToInt(CommanderCardsAi::worth).sum();
+                best = Math.max(best, sum);
+            }
+        }
+        return best;
+    }
+
+    /** What a player loses keeping only its colorless permanents and the mono-colored ones of its best color. */
+    static int lostKeepingOneColor(final Player p) {
+        final CardCollection colored = CardLists.filter(p.getCardsIn(ZoneType.Battlefield), c -> !c.getColor().isColorless());
+        final int all = colored.stream().mapToInt(CommanderCardsAi::worth).sum();
+        int kept = 0;
+        for (final byte color : forge.card.MagicColor.WUBRG) {
+            kept = Math.max(kept, CardLists.filter(colored, c -> c.getColor().isMonoColor() && c.getColor().hasAnyColor(color))
+                    .stream().mapToInt(CommanderCardsAi::worth).sum());
+        }
+        return all - kept;
+    }
+
+    /** What a player loses sacrificing its n least valuable creatures. */
+    static int leastCreatures(final Player p, final int n) {
+        return p.getCreaturesInPlay().stream().mapToInt(CommanderCardsAi::worth).sorted().limit(n).sum();
+    }
+
+    /** What a player loses keeping only its best creature or planeswalker (Single Combat). */
+    static int lostKeepingOne(final Player p) {
+        final CardCollection all = CardLists.filter(p.getCardsIn(ZoneType.Battlefield), c -> c.isCreature() || c.isPlaneswalker());
+        return all.stream().mapToInt(CommanderCardsAi::worth).sum() - all.stream().mapToInt(CommanderCardsAi::worth).max().orElse(0);
+    }
+
+    /** What a player loses keeping its most valuable creatures of total power at most the limit (Slaughter the Strong). */
+    static int lostKeepingPower(final Player p, final int limit) {
+        final java.util.List<Card> byWorth = new java.util.ArrayList<>(p.getCreaturesInPlay());
+        byWorth.sort((a, b) -> worth(b) - worth(a));
+        int power = 0;
+        int lost = 0;
+        for (final Card c : byWorth) {
+            if (power + Math.max(0, c.getNetPower()) <= limit) {
+                power += Math.max(0, c.getNetPower());
+            } else {
+                lost += worth(c);
+            }
+        }
+        return lost;
+    }
+
+    /**
+     * Final round 2 (group 2): symmetric spells Forge's AI cast whatever the board, weighed by what each player loses.
+     * Each player sacrifices N creatures (Innocent Blood, Tergrid's Shadow); each player keeps a chosen few creatures and
+     * sacrifices the rest (Single Combat, Slaughter the Strong); X damage to each creature of a chosen color (Sudden
+     * Demise). Null for other spells.
+     */
+    public static AiAbilityDecision symmetricLosses(final Player ai, final SpellAbility sa) {
+        final Card host = sa.getHostCard();
+        final SpellAbility next = sa.getSubAbility();
+        if (sa.getApi() == ApiType.Sacrifice && "Player".equals(sa.getParam("Defined")) && !sa.usesTargeting()
+                && sa.getParamOrDefault("SacValid", "").equals("Creature") && sa.isSpell() && next == null) {
+            final int n = forge.game.ability.AbilityUtils.calculateAmount(host, sa.getParamOrDefault("Amount", "1"), sa);
+            return weighed(leastCreatures(ai, n), ai, p -> leastCreatures(p, n));
+        }
+        if (sa.getApi() == ApiType.ChooseCard && "Player".equals(sa.getParam("Defined")) && next != null
+                && next.getApi() == ApiType.SacrificeAll && sa.isSpell()) {
+            if (sa.hasParam("WithTotalPower")) {
+                final int limit = Integer.parseInt(sa.getParam("WithTotalPower"));
+                return weighed(lostKeepingPower(ai, limit), ai, p -> lostKeepingPower(p, limit));
+            }
+            // narrowed by the scan: only "keep one creature or planeswalker" (Single Combat), not Cataclysm's kinds
+            if ("Creature,Planeswalker".equals(sa.getParam("Choices")) && !sa.hasParam("Amount")) {
+                return weighed(lostKeepingOne(ai), ai, CommanderCardsAi::lostKeepingOne);
+            }
+        }
+        if (sa.getApi() == ApiType.ChooseColor && next != null && next.getApi() == ApiType.DamageAll && sa.isSpell()
+                && next.getParamOrDefault("ValidCards", "").contains("ChosenColor") && "X".equals(next.getParam("NumDmg"))) {
+            final int x = forge.ai.ComputerUtilMana.determineLeftoverMana(sa, ai, false);
+            int best = Integer.MIN_VALUE;
+            for (final byte color : forge.card.MagicColor.WUBRG) {
+                final java.util.function.ToIntFunction<Player> killed = p -> p.getCreaturesInPlay().stream()
+                        .filter(c -> c.getColor().hasAnyColor(color) && c.getNetToughness() <= x).mapToInt(CommanderCardsAi::worth).sum();
+                int theirs = 0;
+                for (final Player opp : ai.getOpponents()) {
+                    theirs += killed.applyAsInt(opp);
+                }
+                best = Math.max(best, theirs - killed.applyAsInt(ai));
+            }
+            if (x < 1 || best < MARGIN) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+            }
+            sa.setXManaCostPaid(x);
+            return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+        }
         return null;
     }
 

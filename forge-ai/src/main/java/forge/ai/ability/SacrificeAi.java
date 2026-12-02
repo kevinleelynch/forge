@@ -28,6 +28,11 @@ public class SacrificeAi extends SpellAbilityAi {
 
     @Override
     protected AiAbilityDecision canPlay(Player ai, SpellAbility sa) {
+        // commander-agents ai-cards 7a: each player sacrifices, weighed (Innocent Blood, Tergrid's Shadow)
+        final AiAbilityDecision weighed = CommanderCardsAi.symmetricLosses(ai, sa);
+        if (weighed != null) {
+            return weighed;
+        }
         return sacrificeTgtAI(ai, sa, false);
     }
 
