@@ -42,6 +42,11 @@ public class DrawAi extends SpellAbilityAi {
      */
     @Override
     protected AiAbilityDecision checkApiLogic(Player ai, SpellAbility sa) {
+        // commander-agents ai-cards 7c: discarding a hand only to draw more (Slate of Ancestry)
+        final AiAbilityDecision tooMuch = CommanderCardsAi.costsTooMuch(ai, sa);
+        if (tooMuch != null) {
+            return tooMuch;
+        }
         // commander-agents ai-cards 3: draw for a sacrificed creature's power (Greater Good)
         final AiAbilityDecision taught = CommanderCardsAi.sacrificeFor(ai, sa);
         if (taught != null) {
