@@ -302,6 +302,10 @@ public class ChangeZoneAi extends SpellAbilityAi {
         List<ZoneType> origin = null;
         final Player opponent = AiAttackController.choosePreferredDefenderPlayer(ai);
         boolean activateForCost = ComputerUtil.activateForCost(sa, ai);
+        // commander-agents ai-cards 6b: a Myojin's divinity counter is spent only for a big gain (Myojin of Life's Web)
+        if (forge.ai.ability.CommanderCardsAi.spendsDivinityForLittle(sa)) {
+            return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+        }
 
         if (sa.hasParam("Origin")) {
             origin = ZoneType.listValueOf(sa.getParam("Origin"));

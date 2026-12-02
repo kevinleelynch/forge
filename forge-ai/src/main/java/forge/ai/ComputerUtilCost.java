@@ -127,6 +127,10 @@ public class ComputerUtilCost {
                         && !source.hasKeyword(Keyword.UNDYING)) {
                     return false;
                 }
+                // commander-agents ai-cards 6b: a Myojin's divinity counter is spent only for a big gain
+                if (type.is(CounterEnumType.DIVINITY) && !forge.ai.ability.CommanderCardsAi.divinityWorthSpending(sa)) {
+                    return false;
+                }
             } else if (part instanceof CostRemoveAnyCounter remCounter) {
                 PaymentDecision pay = decision.visit(remCounter);
                 return pay != null;
