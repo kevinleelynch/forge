@@ -194,7 +194,6 @@ Embercleave
 Evolution Charm
 Evolutionary Leap
 Firespout
-Flickering Ward
 Fortitude
 Fungal Reaches
 Gift of Doom
@@ -229,7 +228,5 @@ Trash for Treasure
 Turn to Frog
 Vedalken Plotter
 Verdant Haven
-Wake the Dead
 Whispering Madness
-Winter, Cynical Opportunist
 Xenagos, the Reveler
