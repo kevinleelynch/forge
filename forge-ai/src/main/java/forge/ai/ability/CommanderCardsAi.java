@@ -2633,6 +2633,54 @@ public final class CommanderCardsAi {
         return null;
     }
 
+    /**
+     * Final round 2 (group 2): cards Forge's AI played with nothing to answer, now played only when needed. Reversing
+     * the turn order (Aeon Engine) never helps on its own in a four player game; a coin flip that saves or sacrifices
+     * its source (Frenetic Sliver) only when the source is threatened; +0/+N to a player's creatures (Shields of Velis
+     * Vel) only when one of its creatures is threatened; preventing the damage of a chosen color (Prismatic Strands)
+     * only against an attack on it or a threat to its creatures; returning creatures from its graveyard during an
+     * opponent's combat (Wake the Dead) only while it is attacked and blockers are still to come. A refusal when not
+     * needed; null when needed (the effect's own AI then decides) and for other cards.
+     */
+    public static AiAbilityDecision onlyWhenNeeded(final Player ai, final SpellAbility sa) {
+        final forge.game.Game game = ai.getGame();
+        final Card host = sa.getHostCard();
+        if (sa.getApi() == ApiType.ReverseTurnOrder) {
+            return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+        }
+        final java.util.function.Supplier<java.util.List<forge.game.GameObject>> threatened =
+                () -> forge.ai.ComputerUtil.predictThreatenedObjects(ai, null);
+        final SpellAbility lose = sa.getAdditionalAbility("LoseSubAbility");
+        final SpellAbility win = sa.getAdditionalAbility("WinSubAbility");
+        if (sa.getApi() == ApiType.FlipCoin && lose != null && lose.getApi() == ApiType.Sacrifice && win != null
+                && win.getApi() == ApiType.ChangeZone && "Self".equals(win.getParam("Defined"))) {
+            return decided(threatened.get().contains(host));
+        }
+        if (sa.getApi() == ApiType.PumpAll && sa.usesTargeting() && sa.hasParam("NumDef") && !sa.hasParam("NumAtt")
+                && !sa.hasParam("KW")) {
+            return decided(threatened.get().stream().anyMatch(o -> o instanceof Card c && c.isCreature() && c.getController().equals(ai)));
+        }
+        final SpellAbility next = sa.getSubAbility();
+        if (sa.getApi() == ApiType.ChooseColor && next != null && next.getApi() == ApiType.Effect && next.hasParam("ReplacementEffects")
+                && host.getSVar(next.getParam("ReplacementEffects")).contains("Prevent$ True")) {
+            final forge.game.combat.Combat combat = game.getCombat();
+            final boolean attacked = combat != null && combat.getAttackersOf(ai).anyMatch(c -> c.getNetCombatDamage() > 0);
+            return decided(attacked || threatened.get().stream().anyMatch(o -> o instanceof Card c && c.getController().equals(ai)));
+        }
+        if (sa.getApi() == ApiType.ChangeZone && "Graveyard".equals(sa.getParam("Origin")) && "Battlefield".equals(sa.getParam("Destination"))
+                && sa.hasParam("OpponentTurn") && sa.getParamOrDefault("ActivationPhases", "").startsWith("BeginCombat")) {
+            final forge.game.combat.Combat combat = game.getCombat();
+            final boolean beforeBlockers = game.getPhaseHandler().getPhase().isBefore(forge.game.phase.PhaseType.COMBAT_DECLARE_BLOCKERS);
+            return decided(beforeBlockers && combat != null && !combat.getAttackersOf(ai).isEmpty());
+        }
+        return null;
+    }
+
+    /** Not needed: a refusal. Needed: null, so the effect's own AI goes on to decide and choose its targets. */
+    private static AiAbilityDecision decided(final boolean needed) {
+        return needed ? null : new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+    }
+
     /** How many more cards it must gain than the opponents do on average, for a wheel to be worth casting. */
     static final int WHEEL_AHEAD_BY = 3;
 

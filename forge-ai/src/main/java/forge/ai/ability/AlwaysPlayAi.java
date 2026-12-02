@@ -15,6 +15,11 @@ public class AlwaysPlayAi extends SpellAbilityAi {
      */
     @Override
     protected AiAbilityDecision canPlay(Player aiPlayer, SpellAbility sa) {
+        // commander-agents ai-cards 7b: reversing the turn order helps no one on its own (Aeon Engine)
+        final AiAbilityDecision needed = CommanderCardsAi.onlyWhenNeeded(aiPlayer, sa);
+        if (needed != null) {
+            return needed;
+        }
         return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
     }
 

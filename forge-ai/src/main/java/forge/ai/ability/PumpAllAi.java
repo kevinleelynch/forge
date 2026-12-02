@@ -28,6 +28,11 @@ public class PumpAllAi extends PumpAiBase {
     @Override
     protected AiAbilityDecision checkApiLogic(final Player ai, final SpellAbility sa) {
         // commander-agents ai-cards 3: flashback for its graveyard (Past in Flames) and reach to block a flier (Tower Defense)
+        // commander-agents ai-cards 7b: +0/+N to a player's creatures only when one is threatened (Shields of Velis Vel)
+        final AiAbilityDecision needed = CommanderCardsAi.onlyWhenNeeded(ai, sa);
+        if (needed != null) {
+            return needed;
+        }
         final AiAbilityDecision taught = CommanderCardsAi.taughtPumpAll(ai, sa);
         if (taught != null) {
             return taught;
