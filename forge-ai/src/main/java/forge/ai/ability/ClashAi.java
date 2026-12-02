@@ -94,6 +94,17 @@ public class ClashAi extends SpellAbilityAi {
             sa.getTargets().add(chosen);
         }
 
+        // commander-agents ai-cards 7d: a clash that bounces its target aims at the opponents' best creature (Whirlpool Whelm)
+        if (CommanderCardsAi.clashBounces(sa)) {
+            final Card best = ComputerUtilCard.getBestCreatureAI(CardLists.filter(
+                    ai.getOpponents().getCardsIn(ZoneType.Battlefield), CardPredicates.CREATURES, sa::canTarget));
+            sa.resetTargets();
+            if (best == null) {
+                return false;
+            }
+            sa.getTargets().add(best);
+            return true;
+        }
         if ("Creature".equals(valid)) {
             // Springjack Knight
             // TODO: Whirlpool Whelm also uses creature targeting but it's trickier to support

@@ -39,6 +39,10 @@ public class LifeExchangeAi extends SpellAbilityAi {
             if (opponent != null && opponent.canLoseLife()) {
                 // never target self, that would be silly for exchange
                 sa.getTargets().add(opponent);
+                // commander-agents ai-cards 7d: "two target players exchange" takes itself as the second (Profane Transfusion)
+                if (CommanderCardsAi.exchangesWithItself(aiPlayer, sa)) {
+                    sa.getTargets().add(aiPlayer);
+                }
             } else {
                 return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
             }

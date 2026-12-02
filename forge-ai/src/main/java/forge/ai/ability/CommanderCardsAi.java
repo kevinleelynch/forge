@@ -2709,6 +2709,25 @@ public final class CommanderCardsAi {
         return null;
     }
 
+    /**
+     * Final round 2 (group 4): "two target players exchange life totals" (Profane Transfusion, Soul Conduit): Forge's
+     * AI targeted only the opponent (its own TODO), so the exchange it meant to make never had itself as the other.
+     */
+    public static boolean exchangesWithItself(final Player ai, final SpellAbility sa) {
+        return sa.getTargetRestrictions() != null && sa.getMinTargets() >= 2 && sa.canTarget(ai)
+                && !sa.getTargets().contains(ai);
+    }
+
+    /**
+     * Final round 2 (group 4): a clash whose follow-up returns its target to its owner's hand (Whirlpool Whelm): Forge's
+     * AI took Springjack Knight's targeting, its own best creature (its own TODO).
+     */
+    public static boolean clashBounces(final SpellAbility sa) {
+        final SpellAbility next = sa.getSubAbility();
+        return sa.getApi() == ApiType.Clash && next != null && next.getApi() == ApiType.ChangeZone
+                && "Hand".equals(next.getParam("Destination")) && "Targeted".equals(next.getParam("Defined"));
+    }
+
     /** Not needed: a refusal. Needed: null, so the effect's own AI goes on to decide and choose its targets. */
     private static AiAbilityDecision decided(final boolean needed) {
         return needed ? null : new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
