@@ -178,6 +178,11 @@ public class PermanentCreatureAi extends PermanentAi {
 
     @Override
     protected AiAbilityDecision checkApiLogic(Player ai, SpellAbility sa) {
+        // commander-agents ai-cards 7c: no creature its own Marauding Raptor would kill as it enters
+        final AiAbilityDecision tooMuch = CommanderCardsAi.costsTooMuch(ai, sa);
+        if (tooMuch != null) {
+            return tooMuch;
+        }
         AiAbilityDecision decision = super.checkApiLogic(ai, sa);
         if (!decision.willingToPlay()) {
             return decision;

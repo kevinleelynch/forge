@@ -2676,6 +2676,39 @@ public final class CommanderCardsAi {
         return null;
     }
 
+    /**
+     * Final round 2 (group 2): costs Forge's AI paid for too little. Discarding its hand to draw one card for each of
+     * something it controls (Slate of Ancestry) only when it draws more than it discards; a creature spell is held when
+     * a permanent of its own would deal it lethal damage as it enters (Marauding Raptor). A refusal, or null.
+     */
+    public static AiAbilityDecision costsTooMuch(final Player ai, final SpellAbility sa) {
+        final Card host = sa.getHostCard();
+        if (sa.getApi() == ApiType.Draw && sa.getPayCosts() != null && sa.getPayCosts().getCostParts().stream()
+                        .anyMatch(p -> p instanceof forge.game.cost.CostDiscard d && "Hand".equals(d.getType()))
+                && host.getSVar(sa.getParamOrDefault("NumCards", "")).startsWith("Count$Valid")) {
+            final int draws = forge.game.ability.AbilityUtils.calculateAmount(host, sa.getParam("NumCards"), sa);
+            return draws > ai.getCardsIn(ZoneType.Hand).size() ? null : new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+        }
+        if (sa.isSpell() && host.isCreature()) {
+            for (final Card mine : ai.getCardsIn(ZoneType.Battlefield)) {
+                for (final forge.game.trigger.Trigger t : mine.getTriggers()) {
+                    if (t.getMode() != forge.game.trigger.TriggerType.ChangesZone || !"Battlefield".equals(t.getParam("Destination"))
+                            || !t.getParamOrDefault("ValidCard", "").startsWith("Creature.Other+YouCtrl")) {
+                        continue;
+                    }
+                    final String exec = mine.getSVar(t.getParamOrDefault("Execute", ""));
+                    final java.util.regex.Matcher m = java.util.regex.Pattern
+                            .compile("DealDamage \\| Defined\\$ TriggeredCard\\w* \\| NumDmg\\$ (\\d+)").matcher(exec);
+                    if (m.find() && Integer.parseInt(m.group(1)) >= host.getNetToughness()
+                            && !host.hasKeyword(forge.game.keyword.Keyword.INDESTRUCTIBLE)) {
+                        return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
     /** Not needed: a refusal. Needed: null, so the effect's own AI goes on to decide and choose its targets. */
     private static AiAbilityDecision decided(final boolean needed) {
         return needed ? null : new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
@@ -2797,9 +2830,10 @@ public final class CommanderCardsAi {
      * abilities.
      */
     public static AiAbilityDecision commanderToHand(final Player ai, final SpellAbility sa) {
-        if (sa.getApi() != ApiType.ChangeZone || !"Command".equals(sa.getParam("Origin")) || !"Hand".equals(sa.getParam("Destination"))
-                || !sa.getParamOrDefault("ChangeType", "").contains("IsCommander") || sa.getPayCosts() == null
-                || !sa.getPayCosts().hasSpecificCostType(forge.game.cost.CostSacrifice.class)) {
+        // final round 2: any cost, not only a sacrifice (Netherborn Altar's soul counters cost life; the scan: Campfire,
+        // Command Beacon, Netherborn Altar, Road of Return, all worth it only with tax to save)
+        if (sa.getApi() != ApiType.ChangeZone || !sa.getParamOrDefault("Origin", "").contains("Command")
+                || !"Hand".equals(sa.getParam("Destination")) || !sa.getParamOrDefault("ChangeType", "").contains("IsCommander")) {
             return null;
         }
         final boolean taxed = ai.getCardsIn(ZoneType.Command).anyMatch(c -> c.isCommander() && ai.getCommanderCast(c) > 0);
