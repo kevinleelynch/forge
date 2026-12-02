@@ -57,6 +57,11 @@ public class ControlGainAi extends SpellAbilityAi {
         if (army != null) {
             return army;
         }
+        // commander-agents ai-cards 8a: X chosen before the target that depends on it (Dominate, Entrancing Melody)
+        final AiAbilityDecision x = CommanderCardsAi.xForTarget(ai, sa);
+        if (x != null) {
+            return x;
+        }
         final List<String> lose = Lists.newArrayList();
 
         if (sa.hasParam("LoseControl")) {

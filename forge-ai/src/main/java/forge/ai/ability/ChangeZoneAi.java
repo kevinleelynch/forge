@@ -704,6 +704,11 @@ public class ChangeZoneAi extends SpellAbilityAi {
         if (needed != null) {
             return needed;
         }
+        // commander-agents ai-cards 8a: X chosen before the targets that depend on it (Dance of the Manse, Hour of Eternity)
+        final AiAbilityDecision x = CommanderCardsAi.xForTarget(ai, sa);
+        if (x != null) {
+            return x;
+        }
         // Retrieve either this card, or target Cards in Graveyard
 
         final List<ZoneType> origin = Lists.newArrayList();
