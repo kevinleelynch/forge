@@ -2017,6 +2017,11 @@ public final class CommanderCardsAi {
      * nothing of an opponent's is on the stack.
      */
     public static String threatColor(final Player ai, final SpellAbility sa, final java.util.List<String> choices) {
+        // final round 2: a color a rule already chose when it decided to play (Sudden Demise, Prismatic Strands)
+        final String planned = sa == null ? null : COLOR_PLAN.get(sa.getRootAbility());
+        if (planned != null && choices.stream().anyMatch(planned::equalsIgnoreCase)) {
+            return choices.stream().filter(planned::equalsIgnoreCase).findFirst().get();
+        }
         final SpellAbility protect = sa.getSubAbility();
         if (sa.getApi() != ApiType.ChooseColor || protect == null || protect.getApi() != ApiType.ProtectionAll) {
             return null;
@@ -2615,6 +2620,7 @@ public final class CommanderCardsAi {
                 && next.getParamOrDefault("ValidCards", "").contains("ChosenColor") && "X".equals(next.getParam("NumDmg"))) {
             final int x = forge.ai.ComputerUtilMana.determineLeftoverMana(sa, ai, false);
             int best = Integer.MIN_VALUE;
+            byte bestColor = 0;
             for (final byte color : forge.card.MagicColor.WUBRG) {
                 final java.util.function.ToIntFunction<Player> killed = p -> p.getCreaturesInPlay().stream()
                         .filter(c -> c.getColor().hasAnyColor(color) && c.getNetToughness() <= x).mapToInt(CommanderCardsAi::worth).sum();
@@ -2622,12 +2628,17 @@ public final class CommanderCardsAi {
                 for (final Player opp : ai.getOpponents()) {
                     theirs += killed.applyAsInt(opp);
                 }
-                best = Math.max(best, theirs - killed.applyAsInt(ai));
+                if (theirs - killed.applyAsInt(ai) > best) {
+                    best = theirs - killed.applyAsInt(ai);
+                    bestColor = color;
+                }
             }
             if (x < 1 || best < MARGIN) {
                 return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
             }
             sa.setXManaCostPaid(x);
+            // final review: name at resolution the color weighed here, not the AILogic's guess
+            planColor(sa, bestColor);
             return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
         }
         return null;
@@ -2658,14 +2669,36 @@ public final class CommanderCardsAi {
         }
         if (sa.getApi() == ApiType.PumpAll && sa.usesTargeting() && sa.hasParam("NumDef") && !sa.hasParam("NumAtt")
                 && !sa.hasParam("KW")) {
-            return decided(threatened.get().stream().anyMatch(o -> o instanceof Card c && c.isCreature() && c.getController().equals(ai)));
+            // final review: only damage that +N saves its creature from, not a Murder or a bigger blast
+            final int n = forge.game.ability.AbilityUtils.calculateAmount(host, sa.getParam("NumDef").replace("+", ""), sa);
+            final java.util.Map<Card, Integer> hits = new java.util.HashMap<>();
+            stackDamage(ai, hits, null);
+            return decided(hits.entrySet().stream().anyMatch(e -> {
+                final int left = e.getKey().getNetToughness() - e.getKey().getDamage();
+                return e.getValue() >= left && e.getValue() < left + n;
+            }));
         }
         final SpellAbility next = sa.getSubAbility();
         if (sa.getApi() == ApiType.ChooseColor && next != null && next.getApi() == ApiType.Effect && next.hasParam("ReplacementEffects")
                 && host.getSVar(next.getParam("ReplacementEffects")).contains("Prevent$ True")) {
+            // final review: damage coming at it or its permanents, from an attack on it or the stack, and the color
+            // that brings the most of it (named at resolution)
+            final java.util.Map<Byte, Integer> byColor = new java.util.HashMap<>();
             final forge.game.combat.Combat combat = game.getCombat();
-            final boolean attacked = combat != null && combat.getAttackersOf(ai).anyMatch(c -> c.getNetCombatDamage() > 0);
-            return decided(attacked || threatened.get().stream().anyMatch(o -> o instanceof Card c && c.getController().equals(ai)));
+            if (combat != null) {
+                for (final Card c : combat.getAttackersOf(ai)) {
+                    for (final byte color : forge.card.MagicColor.WUBRG) {
+                        if (c.getColor().hasAnyColor(color)) {
+                            byColor.merge(color, Math.max(0, c.getNetCombatDamage()), Integer::sum);
+                        }
+                    }
+                }
+            }
+            stackDamage(ai, new java.util.HashMap<>(), byColor);
+            final java.util.Optional<java.util.Map.Entry<Byte, Integer>> most = byColor.entrySet().stream()
+                    .filter(e -> e.getValue() > 0).max(java.util.Map.Entry.comparingByValue());
+            most.ifPresent(e -> planColor(sa, e.getKey()));
+            return decided(most.isPresent());
         }
         if (sa.getApi() == ApiType.ChangeZone && "Graveyard".equals(sa.getParam("Origin")) && "Battlefield".equals(sa.getParam("Destination"))
                 && sa.hasParam("OpponentTurn") && sa.getParamOrDefault("ActivationPhases", "").startsWith("BeginCombat")) {
@@ -2726,6 +2759,60 @@ public final class CommanderCardsAi {
         final SpellAbility next = sa.getSubAbility();
         return sa.getApi() == ApiType.Clash && next != null && next.getApi() == ApiType.ChangeZone
                 && "Hand".equals(next.getParam("Destination")) && "Targeted".equals(next.getParam("Defined"));
+    }
+
+    /** Colors a rule chose when it decided to play, named at resolution by threatColor (final round 2's review). */
+    private static final java.util.Map<SpellAbility, String> COLOR_PLAN =
+            java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
+
+    static void planColor(final SpellAbility sa, final byte color) {
+        COLOR_PLAN.put(sa.getRootAbility(), forge.card.MagicColor.toLongString(color));
+    }
+
+    /**
+     * The damage the opponents' spells and abilities on the stack would deal: to each of its creatures (into hits), and
+     * to it or its creatures by the color of each source (into byColor, when given). DealDamage at targets and DamageAll
+     * to valid creatures and players.
+     */
+    static void stackDamage(final Player ai, final java.util.Map<Card, Integer> hits, final java.util.Map<Byte, Integer> byColor) {
+        for (final forge.game.spellability.SpellAbilityStackInstance si : ai.getGame().getStack()) {
+            for (SpellAbility s = si.getSpellAbility(); s != null; s = s.getSubAbility()) {
+                final Player who = s.getActivatingPlayer();
+                final Card src = s.getHostCard();
+                if (who == null || !who.isOpponentOf(ai) || src == null
+                        || s.getApi() != ApiType.DealDamage && s.getApi() != ApiType.DamageAll) {
+                    continue;
+                }
+                final int dmg = forge.game.ability.AbilityUtils.calculateAmount(src, s.getParamOrDefault("NumDmg", "0"), s);
+                int total = 0;
+                if (s.getApi() == ApiType.DealDamage && s.usesTargeting()) {
+                    for (final Card c : s.getTargets().getTargetCards()) {
+                        if (c.getController().equals(ai) && c.isCreature()) {
+                            hits.merge(c, dmg, Integer::sum);
+                            total += dmg;
+                        }
+                    }
+                    for (final Player p : s.getTargets().getTargetPlayers()) {
+                        total += p.equals(ai) ? dmg : 0;
+                    }
+                } else if (s.getApi() == ApiType.DamageAll) {
+                    for (final Card c : CardLists.getValidCards(ai.getCreaturesInPlay(), s.getParamOrDefault("ValidCards", "Creature"), who, src, s)) {
+                        hits.merge(c, dmg, Integer::sum);
+                        total += dmg;
+                    }
+                    if (s.hasParam("ValidPlayers") && ai.isValid(s.getParam("ValidPlayers"), who, src, s)) {
+                        total += dmg;
+                    }
+                }
+                if (byColor != null && total > 0) {
+                    for (final byte color : forge.card.MagicColor.WUBRG) {
+                        if (src.getColor().hasAnyColor(color)) {
+                            byColor.merge(color, total, Integer::sum);
+                        }
+                    }
+                }
+            }
+        }
     }
 
     /** Not needed: a refusal. Needed: null, so the effect's own AI goes on to decide and choose its targets. */
@@ -2849,13 +2936,27 @@ public final class CommanderCardsAi {
      * abilities.
      */
     public static AiAbilityDecision commanderToHand(final Player ai, final SpellAbility sa) {
-        // final round 2: any cost, not only a sacrifice (Netherborn Altar's soul counters cost life; the scan: Campfire,
-        // Command Beacon, Netherborn Altar, Road of Return, all worth it only with tax to save)
+        // final round 2: any cost, not only a sacrifice (Netherborn Altar's soul counters cost life; it reaches Command
+        // Beacon, Netherborn Altar and Road of Return, all worth it only with tax to save)
         if (sa.getApi() != ApiType.ChangeZone || !sa.getParamOrDefault("Origin", "").contains("Command")
                 || !"Hand".equals(sa.getParam("Destination")) || !sa.getParamOrDefault("ChangeType", "").contains("IsCommander")) {
             return null;
         }
         final boolean taxed = ai.getCardsIn(ZoneType.Command).anyMatch(c -> c.isCommander() && ai.getCommanderCast(c) > 0);
+        // final review: a life cost that grows with counters its cost adds (Netherborn Altar: 3 per soul counter,
+        // counted after the new one) must leave LIFE_KEPT
+        final SpellAbility next = sa.getSubAbility();
+        if (taxed && next != null && next.getApi() == ApiType.LoseLife && "You".equals(next.getParamOrDefault("Defined", "You"))) {
+            final Card host = sa.getHostCard();
+            final java.util.regex.Matcher m = java.util.regex.Pattern.compile("Count\\$CardCounters\\.(\\w+)/Times\\.(\\d+)")
+                    .matcher(host.getSVar(next.getParamOrDefault("LifeAmount", "")));
+            final int loss = m.find()
+                    ? (host.getCounters(forge.game.card.CounterType.getType(m.group(1))) + 1) * Integer.parseInt(m.group(2))
+                    : forge.game.ability.AbilityUtils.calculateAmount(host, next.getParamOrDefault("LifeAmount", "0"), next);
+            if (ai.getLife() - loss < LIFE_KEPT) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+            }
+        }
         return new AiAbilityDecision(taxed ? 100 : 0, taxed ? AiPlayDecision.WillPlay : AiPlayDecision.CantPlayAi);
     }
 
