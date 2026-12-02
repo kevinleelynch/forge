@@ -251,3 +251,21 @@ Vault 21: House Gambit
 Vizier of Tumbling Sands
 Winter, Cynical Opportunist
 Magus of the Candelabra
+# Final round 2 (2026-12-02): symmetric effects weighed, cards that answer something held when nothing needs it, costs weighed, two targets
+Aeon Engine
+Frenetic Sliver
+Innocent Blood
+Marauding Raptor
+Netherborn Altar
+Patriarch's Bidding
+Prismatic Strands
+Profane Transfusion
+Selective Obliteration
+Shields of Velis Vel
+Single Combat
+Slate of Ancestry
+Slaughter the Strong
+Sudden Demise
+Tergrid's Shadow
+Wake the Dead
+Whirlpool Whelm
