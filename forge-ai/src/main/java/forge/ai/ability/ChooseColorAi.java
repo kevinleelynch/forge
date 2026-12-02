@@ -21,6 +21,11 @@ public class ChooseColorAi extends SpellAbilityAi {
         if (protect != null) {
             return protect;
         }
+        // commander-agents ai-cards 7a: damage to each creature of a chosen color, weighed (Sudden Demise)
+        final AiAbilityDecision weighed = CommanderCardsAi.symmetricLosses(ai, sa);
+        if (weighed != null) {
+            return weighed;
+        }
         final Game game = ai.getGame();
         final String sourceName = ComputerUtilAbility.getAbilitySourceName(sa);
         final PhaseHandler ph = game.getPhaseHandler();
