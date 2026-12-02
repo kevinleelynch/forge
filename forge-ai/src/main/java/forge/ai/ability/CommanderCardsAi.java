@@ -2301,7 +2301,8 @@ public final class CommanderCardsAi {
      */
     public static AiAbilityDecision sacrificeFor(final Player ai, final SpellAbility sa) {
         final Card host = sa.getHostCard();
-        if (host == null || sa.isSpell() || sa.getPayCosts() == null) {
+        // final round 3: a draw spell paid with a sacrifice too (Life's Legacy, Momentous Fall), not only abilities
+        if (host == null || sa.isSpell() && sa.getApi() != ApiType.Draw || sa.getPayCosts() == null) {
             return null;
         }
         forge.game.cost.CostSacrifice sac = null;
@@ -2759,6 +2760,80 @@ public final class CommanderCardsAi {
         final SpellAbility next = sa.getSubAbility();
         return sa.getApi() == ApiType.Clash && next != null && next.getApi() == ApiType.ChangeZone
                 && "Hand".equals(next.getParam("Destination")) && "Targeted".equals(next.getParam("Defined"));
+    }
+
+    /**
+     * Final round 3 (group 3): an X spell whose targets depend on X (Dominate: mana value X or less; Entrancing Melody:
+     * exactly X; Dance of the Manse: X or less from its graveyard; Hour of Eternity: X targets). Forge's AI looked for a
+     * target before X was chosen, read X as 0, and found none ("TargetingFailed"). Chooses X first: the most it can pay
+     * (and, for X targets, no more than there are), or for "exactly X" the X of the opponents' best creature it can
+     * afford. Returns a refusal when no target is worth it, otherwise null with X set, so the effect's AI targets.
+     */
+    public static AiAbilityDecision xForTarget(final Player ai, final SpellAbility sa) {
+        if (!sa.isSpell() || !sa.usesTargeting() || sa.getPayCosts() == null || sa.getPayCosts().getTotalMana() == null) {
+            return null;
+        }
+        final int xs = sa.getPayCosts().getTotalMana().countX();
+        final String valid = sa.getParamOrDefault("ValidTgts", "");
+        final boolean upTo = valid.contains("cmcLEX");
+        final boolean exactly = valid.contains("cmcEQX");
+        final boolean count = "X".equals(sa.getParam("TargetMin")) || "X".equals(sa.getParam("TargetMax"));
+        // narrowed by the scan: control spells, and moves out of a graveyard (more is better there); not bounces or
+        // exiles of X permanents, where Forge could then be forced onto its own
+        final boolean fromGraveyard = sa.getApi() == ApiType.ChangeZone && "Graveyard".equals(sa.getParam("Origin"));
+        if (xs == 0 || !upTo && !exactly && !count || sa.getApi() != ApiType.GainControl && !fromGraveyard) {
+            return null;
+        }
+        final int most = forge.ai.ComputerUtilMana.determineLeftoverMana(sa, ai, false); // already X, however many X
+        if (most < 1) {
+            return new AiAbilityDecision(0, AiPlayDecision.CantAffordX);
+        }
+        if (!exactly) {
+            int x = most;
+            if (count) {
+                sa.setXManaCostPaid(most);
+                final java.util.List<ZoneType> zones = ZoneType.listValueOf(sa.getParamOrDefault("TgtZone",
+                        sa.getParamOrDefault("Origin", "Battlefield")));
+                x = Math.min(most, (int) ai.getGame().getCardsIn(zones).stream().filter(sa::canTarget).count());
+            }
+            if (x < 1) {
+                return new AiAbilityDecision(0, AiPlayDecision.TargetingFailed);
+            }
+            sa.setXManaCostPaid(x);
+            if (fromGraveyard) {
+                // Forge's graveyard path adds one target where these take up to X (or exactly X): choose them here, the
+                // most valuable first, from its own graveyard
+                final java.util.List<Card> dead = new java.util.ArrayList<>(CardLists.filter(
+                        ai.getCardsIn(ZoneType.Graveyard), sa::canTarget));
+                dead.sort((a, b) -> b.getCMC() - a.getCMC());
+                sa.resetTargets();
+                for (final Card c : dead) {
+                    if (sa.getTargets().size() < x) {
+                        sa.getTargets().add(c);
+                    }
+                }
+                if (sa.getTargets().isEmpty() || !sa.isTargetNumberValid()) {
+                    sa.resetTargets();
+                    return new AiAbilityDecision(0, AiPlayDecision.TargetingFailed);
+                }
+                return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+            }
+            return null;
+        }
+        Card best = null;
+        for (int x = 0; x <= most; x++) {
+            sa.setXManaCostPaid(x);
+            for (final Card c : ai.getGame().getCardsIn(ZoneType.Battlefield)) {
+                if (c.isCreature() && c.getController().isOpponentOf(ai) && sa.canTarget(c) && (best == null || worth(c) > worth(best))) {
+                    best = c;
+                }
+            }
+        }
+        if (best == null) {
+            return new AiAbilityDecision(0, AiPlayDecision.TargetingFailed);
+        }
+        sa.setXManaCostPaid(best.getCMC());
+        return null;
     }
 
     /** Colors a rule chose when it decided to play, named at resolution by threatColor (final round 2's review). */
