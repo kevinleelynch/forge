@@ -271,7 +271,7 @@ Wake the Dead
 Whirlpool Whelm
 # Final round 3 (2026-12-02): X chosen before its targets; a draw spell paid with a doomed creature
 Dominate
-Entrancing Melody
 Footbottom Feast
 Hour of Eternity
 Momentous Fall
+Dance of the Manse
