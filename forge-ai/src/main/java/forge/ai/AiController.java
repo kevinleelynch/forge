@@ -1034,7 +1034,8 @@ public class AiController {
             return canPlaySa(((WrappedAbility) sa).getWrappedAbility());
         }
 
-        if (!sa.canCastTiming(player)) {
+        // commander-agents ai-cards 4: flash onto its threatened commander (Timely Ward)
+        if (!sa.canCastTiming(player) && !forge.ai.ability.CommanderCardsAi.flashOntoCommander(player, sa)) {
             return AiPlayDecision.TimingRestrictions;
         }
 

@@ -23,6 +23,11 @@ public class PeekAndRevealAi extends SpellAbilityAi {
      */
     @Override
     protected AiAbilityDecision checkApiLogic(Player aiPlayer, SpellAbility sa) {
+        // commander-agents ai-cards 4: a parley for mana only when a spell needs it (Selvala, Explorer Returned)
+        final AiAbilityDecision parley = CommanderCardsAi.parleyForMana(aiPlayer, sa);
+        if (parley != null) {
+            return parley;
+        }
         String logic = sa.getParamOrDefault("AILogic", "");
         if ("Main2".equals(logic)) {
             if (aiPlayer.getGame().getPhaseHandler().getPhase().isBefore(PhaseType.MAIN2)) {

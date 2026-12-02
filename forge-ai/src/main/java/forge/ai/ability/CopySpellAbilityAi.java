@@ -24,6 +24,11 @@ public class CopySpellAbilityAi extends SpellAbilityAi {
 
     @Override
     protected AiAbilityDecision checkApiLogic(Player aiPlayer, SpellAbility sa) {
+        // commander-agents ai-cards 4: copies its own trigger worth a second go (Strionic Resonator)
+        final AiAbilityDecision ownTrigger = CommanderCardsAi.copyOwnTrigger(aiPlayer, sa);
+        if (ownTrigger != null) {
+            return ownTrigger;
+        }
         Game game = aiPlayer.getGame();
         int chance = AiProfileUtil.getIntProperty(aiPlayer, AiProps.CHANCE_TO_COPY_OWN_SPELL_WHILE_ON_STACK);
         int diff = AiProfileUtil.getIntProperty(aiPlayer, AiProps.ALWAYS_COPY_SPELL_IF_CMC_DIFF);

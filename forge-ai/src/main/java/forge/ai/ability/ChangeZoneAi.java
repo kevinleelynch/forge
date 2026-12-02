@@ -145,6 +145,18 @@ public class ChangeZoneAi extends SpellAbilityAi {
         if (beacon != null) {
             return beacon;
         }
+        // commander-agents ai-cards 4: graveyard returns that cost the card itself (Nyx Weaver, Perpetual Timepiece),
+        // exiling for later (Izzet Chemister), and returns paid for with creatures (Champion of Stray Souls)
+        AiAbilityDecision taught = CommanderCardsAi.graveyardForSelf(aiPlayer, sa);
+        if (taught == null) {
+            taught = CommanderCardsAi.exileForLater(aiPlayer, sa);
+        }
+        if (taught == null) {
+            taught = CommanderCardsAi.returnForSacrificed(aiPlayer, sa);
+        }
+        if (taught != null) {
+            return taught;
+        }
         multipleCardsToChoose.clear();
         String aiLogic = sa.getParam("AILogic");
         if (aiLogic != null) {

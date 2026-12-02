@@ -837,6 +837,13 @@ public class AiCostDecision extends CostDecisionMakerBase {
             } else {
                 typeList = CardLists.getValidCards(player.getCardsIn(cost.zone), type.split(";"), player, source, ability);
             }
+            // commander-agents ai-cards 4: a +1/+1 counter from a creature that lives without it (Ghave, Guru of Spores)
+            final Card spare = cost.counter.is(CounterEnumType.P1P1)
+                    ? forge.ai.ability.CommanderCardsAi.spareCounterCard(typeList, c) : null;
+            if (spare != null) {
+                counterTable.put(null, spare, cost.counter, c);
+                return PaymentDecision.counters(counterTable);
+            }
             for (Card card : typeList) {
                 if (card.getCounters(cost.counter) >= c) {
                     counterTable.put(null, card, cost.counter, c);

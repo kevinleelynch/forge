@@ -17,6 +17,10 @@ import java.util.Map;
 public class ChoosePlayerAi extends SpellAbilityAi {
     @Override
     protected AiAbilityDecision canPlay(Player ai, SpellAbility sa) {
+        // commander-agents ai-cards 4: a spell that starts with a choice still pays the most X it can (Sylvan Offering)
+        if (sa.isSpell() && sa.costHasManaX() && forge.ai.ComputerUtilCost.setMaxXValue(sa, ai, false) <= 0) {
+            return new AiAbilityDecision(0, AiPlayDecision.CantAffordX);
+        }
         return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
     }
 
@@ -32,6 +36,11 @@ public class ChoosePlayerAi extends SpellAbilityAi {
 
     @Override
     public Player chooseSinglePlayer(Player ai, SpellAbility sa, Iterable<Player> choices, Map<String, Object> params) {
+        // commander-agents ai-cards 4: an Offering's gift goes to the weakest opponent
+        final Player gift = CommanderCardsAi.giftReceiver(ai, sa, choices);
+        if (gift != null) {
+            return gift;
+        }
         Player chosen = null;
         if (sa.hasParam("Protect")) {
             chosen = new PlayerCollection(choices).min(PlayerPredicates.compareByLife());
