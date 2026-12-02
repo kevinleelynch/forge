@@ -327,20 +327,63 @@ public final class CommanderCardsAi {
                         && st.getParamOrDefault("ValidSA", "").contains("IsCommander"))) {
             return false;
         }
-        final CardCollection threatened = wipeThreatened(ai);
-        for (final forge.game.GameObject o : forge.ai.ComputerUtil.predictThreatenedObjects(ai, null)) {
-            if (o instanceof Card c) {
-                threatened.add(c);
-            }
-        }
-        for (final Card c : threatened) {
+        // final review: only what indestructible stops (destroy, damage), not exile, bounce or sacrifice
+        for (final Card c : destroyThreatened(ai)) {
             if (c.isCommander() && ai.equals(c.getController()) && sa.canTarget(c)) {
                 sa.resetTargets();
                 sa.getTargets().add(c);
-                return sa.canCastTiming(ai);
+                if (sa.canCastTiming(ai)) {
+                    COMMANDER_FLASH.put(sa.getRootAbility(), c);
+                    return true;
+                }
+                return false;
             }
         }
         return false;
+    }
+
+    /** The commander flashOntoCommander aimed at, for AttachAi to keep (its flash counts only with that target). */
+    private static final java.util.Map<SpellAbility, Card> COMMANDER_FLASH =
+            java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
+
+    /** The target flashOntoCommander chose, when the spell may be cast now only because of it; null otherwise. */
+    public static Card plannedCommanderFlash(final Player ai, final SpellAbility sa) {
+        final Card c = COMMANDER_FLASH.get(sa.getRootAbility());
+        return c != null && !ai.canCastSorcery() && sa.canTarget(c) ? c : null;
+    }
+
+    /**
+     * Its creatures an opponent's spell or ability on the stack would destroy or deal damage to: what indestructible
+     * stops. Destroy and damage with targets, DestroyAll, and DamageAll that reaches their toughness.
+     */
+    static CardCollection destroyThreatened(final Player ai) {
+        final CardCollection out = new CardCollection();
+        for (final forge.game.spellability.SpellAbilityStackInstance si : ai.getGame().getStack()) {
+            final SpellAbility top = si.getSpellAbility();
+            if (top.getActivatingPlayer() == null || !top.getActivatingPlayer().isOpponentOf(ai)) {
+                continue;
+            }
+            for (SpellAbility s = top; s != null; s = s.getSubAbility()) {
+                final ApiType api = s.getApi();
+                if ((api == ApiType.Destroy || api == ApiType.DealDamage) && s.usesTargeting()) {
+                    for (final Card c : s.getTargets().getTargetCards()) {
+                        if (c.isCreature() && ai.equals(c.getController()) && !out.contains(c)) {
+                            out.add(c);
+                        }
+                    }
+                } else if ((api == ApiType.DestroyAll || api == ApiType.DamageAll) && s.hasParam("ValidCards")) {
+                    final int dmg = api == ApiType.DamageAll ? forge.game.ability.AbilityUtils.calculateAmount(
+                            s.getHostCard(), s.getParamOrDefault("NumDmg", "0"), s) : Integer.MAX_VALUE;
+                    for (final Card c : CardLists.getValidCards(ai.getCreaturesInPlay(), s.getParam("ValidCards"),
+                            s.getActivatingPlayer(), s.getHostCard(), s)) {
+                        if ((api == ApiType.DestroyAll || c.getNetToughness() <= dmg) && !out.contains(c)) {
+                            out.add(c);
+                        }
+                    }
+                }
+            }
+        }
+        return out;
     }
 
     /** Whether paying sa's cost exiles or sacrifices its own card. */
@@ -1436,7 +1479,10 @@ public final class CommanderCardsAi {
                 && "Player".equals(sa.getParam("Defined")) && draw != null && draw.getApi() == ApiType.Draw;
         final boolean wipe = sa.getApi() == ApiType.DestroyAll && sa.getParamOrDefault("ValidCards", "").startsWith("Permanent");
         // batch 4: casting what it exiled is the point of sacrificing it (Izzet Chemister)
-        final boolean castExiled = sa.getApi() == ApiType.Play && sa.getParamOrDefault("Valid", "").contains("ExiledWithSource");
+        // final review: only when the exiled cards' mana values add up to more than the card's own
+        final boolean castExiled = sa.getApi() == ApiType.Play && sa.getParamOrDefault("Valid", "").contains("ExiledWithSource")
+                && sa.getHostCard().getGame().getCardsIn(ZoneType.Exile).stream()
+                        .filter(c -> sa.getHostCard().equals(c.getExiledWith())).mapToInt(Card::getCMC).sum() > sa.getHostCard().getCMC();
         // batch 4: sacrificeItselfToRemove chose a target of at least its own mana value (Kami of Ancient Law)
         final boolean removes = (sa.getApi() == ApiType.Destroy || sa.getApi() == ApiType.Pump && sa.isCurse())
                 && sa.getTargets() != null && sa.getTargets().getTargetCards().anyMatch(t -> t.getCMC() >= sa.getHostCard().getCMC()
@@ -1597,7 +1643,9 @@ public final class CommanderCardsAi {
             for (final Card c : p.getCreaturesInPlay()) {
                 sum += Math.max(0, c.getNetPower());
             }
-            if (sa.canTarget(p) && sum > power) {
+            // final review: someone else must be left to attack ("you can't attack that player this turn")
+            final boolean another = ai.getOpponents().anyMatch(o -> !o.equals(p) && o.isInGame() && o.getLife() > 0);
+            if (sa.canTarget(p) && sum > power && another) {
                 best = p;
                 power = sum;
             }
@@ -1786,7 +1834,9 @@ public final class CommanderCardsAi {
      * more. Null for other draws.
      */
     public static AiAbilityDecision eachPlayerDrawsX(final Player ai, final SpellAbility sa) {
-        if (sa.getApi() != ApiType.Draw || !"Player".equals(sa.getParam("Defined")) || !sa.isSpell() || !sa.costHasManaX()) {
+        // final review: only a card with forecast (Skyscribing); Prosperity keeps Forge's own logic
+        if (sa.getApi() != ApiType.Draw || !"Player".equals(sa.getParam("Defined")) || !sa.isSpell() || !sa.costHasManaX()
+                || sa.getHostCard().getSpellAbilities().stream().noneMatch(s -> s.hasParam("Forecast"))) {
             return null;
         }
         final int maxX = forge.ai.ComputerUtilCost.setMaxXValue(sa, ai, false);
@@ -1820,7 +1870,9 @@ public final class CommanderCardsAi {
                 .anyMatch(o -> o instanceof Card c && mine.contains(c));
         final boolean combat = game.getCombat() != null
                 && game.getPhaseHandler().is(forge.game.phase.PhaseType.COMBAT_DECLARE_BLOCKERS)
-                && mine.anyMatch(c -> game.getCombat().isAttacking(c) || game.getCombat().isBlocking(c));
+                // final review: only a creature of its own that this combat would kill
+                && mine.anyMatch(c -> game.getCombat().isAttacking(c) && forge.ai.ComputerUtilCombat.attackerWouldBeDestroyed(ai, c, game.getCombat())
+                        || game.getCombat().isBlocking(c) && forge.ai.ComputerUtilCombat.blockerWouldBeDestroyed(ai, c, game.getCombat()));
         return threatened || combat ? new AiAbilityDecision(100, AiPlayDecision.WillPlay)
                 : new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
     }
@@ -2042,6 +2094,35 @@ public final class CommanderCardsAi {
         }
         return out;
     }
+
+    /**
+     * What a taught card sacrifices when its script names no preference (Eater of Hope): its least valuable token or
+     * creature worth no more than SACRIFICE_FODDER, never anything that makes mana (final review: Trading Post would have
+     * given up a Sol Ring); a land only when the cost takes nothing else. Null when there is none, or for a card not taught.
+     */
+    public static Card taughtSacrificeFodder(final Player ai, final Card activate, final CardCollection list) {
+        if (activate == null || !forge.ai.TaughtCards.taught(activate.getName())) {
+            return null;
+        }
+        // a cost that only a land can pay (Sylvan Safekeeper) gives up the least valuable land
+        if (!list.isEmpty() && list.allMatch(Card::isLand)) {
+            return ComputerUtilCard.getWorstLand(list);
+        }
+        Card best = null;
+        for (final Card c : list) {
+            if (c.isLand() || !c.getManaAbilities().isEmpty() || !(c.isToken() || c.isCreature())
+                    || c.isCreature() && ComputerUtilCard.evaluateCreature(c) > SACRIFICE_FODDER) {
+                continue;
+            }
+            if (best == null || worth(c) < worth(best)) {
+                best = c;
+            }
+        }
+        return best;
+    }
+
+    /** The most a creature a taught card sacrifices without a preference may be worth (Forge's default, 135). */
+    static final int SACRIFICE_FODDER = 135;
 
     /** What a vanilla 2/2 is worth (ComputerUtilCard.evaluateCreature of Grizzly Bears, about 160). */
     static final int BEAR_WORTH = 160;
