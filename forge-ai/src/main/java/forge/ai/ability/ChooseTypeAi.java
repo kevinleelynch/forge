@@ -26,6 +26,11 @@ public class ChooseTypeAi extends SpellAbilityAi {
         if (counted != null) {
             return counted;
         }
+        // commander-agents ai-cards 10d: every land made one basic type, for a spell in hand (Elsewhere Flask)
+        final AiAbilityDecision retyped = CommanderCardsAi.retypesLandsFor(aiPlayer, sa);
+        if (retyped != null) {
+            return retyped;
+        }
         String aiLogic = sa.getParamOrDefault("AILogic", "");
 
         if (aiLogic.isEmpty()) {

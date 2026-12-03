@@ -3108,6 +3108,60 @@ public final class CommanderCardsAi {
         return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
     }
 
+    /** The basic land type retypesLandsFor chose for each decision, for the type choice to make. */
+    private static final java.util.Map<SpellAbility, String> LAND_TYPE = new java.util.WeakHashMap<>();
+
+    /**
+     * ai-cards 10d (final round 4): "sacrifice this: choose a basic land type; each land you control becomes that
+     * type" (Elsewhere Flask). Forge's AI has no logic for a type choice without AILogic, so it never used it. In its
+     * own main phase it does when a spell in its hand cannot be paid now but needs only one color, and its untapped lands,
+     * all made that color's basic type, would pay for it; the type is kept for the choice (landTypeFor). Null for others.
+     */
+    public static AiAbilityDecision retypesLandsFor(final Player ai, final SpellAbility sa) {
+        if (sa.getApi() != ApiType.ChooseType || !"Basic Land".equals(sa.getParam("Type"))) {
+            return null;
+        }
+        final SpellAbility sub = sa.getSubAbility();
+        if (sub == null || sub.getApi() != ApiType.AnimateAll || !"ChosenType".equals(sub.getParam("Types"))
+                || !sub.hasParam("RemoveLandTypes")) {
+            return null;
+        }
+        final forge.game.phase.PhaseHandler ph = ai.getGame().getPhaseHandler();
+        if (!ph.isPlayerTurn(ai) || !ph.getPhase().isMain()) {
+            return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+        }
+        final int lands = CardLists.filter(ai.getCardsIn(ZoneType.Battlefield), c -> c.isLand() && c.isUntapped()).size();
+        for (final Card c : ai.getCardsIn(ZoneType.Hand)) {
+            if (c.isLand()) {
+                continue;
+            }
+            final forge.card.mana.ManaCost cost = c.getManaCost();
+            final byte colors = cost.getColorProfile();
+            if (Integer.bitCount(colors & 0xFF) != 1 || cost.countX() > 0 || cost.hasHybrid() || cost.hasPhyrexian()
+                    || cost.getCMC() > lands) {
+                continue;
+            }
+            for (final SpellAbility spell : c.getSpells()) {
+                spell.setActivatingPlayer(ai);
+                if (forge.ai.ComputerUtilMana.canPayManaCost(spell, ai, 0, false)) {
+                    continue;
+                }
+                for (int i = 0; i < forge.card.MagicColor.WUBRG.length; i++) {
+                    if (forge.card.MagicColor.WUBRG[i] == colors) {
+                        LAND_TYPE.put(sa.getRootAbility(), forge.card.MagicColor.Constant.BASIC_LANDS.get(i));
+                        return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+                    }
+                }
+            }
+        }
+        return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+    }
+
+    /** The basic land type retypesLandsFor chose for this ability, or null. */
+    public static String landTypeFor(final SpellAbility sa) {
+        return sa == null ? null : LAND_TYPE.get(sa.getRootAbility());
+    }
+
     /**
      * ai-cards 10c (final round 4): "{1}{R}, {T}: put an Elemental from your hand onto the battlefield; it gains haste;
      * sacrifice it at end of turn" (Incandescent Soulstoke). Forge's AI waited for blockers before using it, so the
