@@ -3167,6 +3167,35 @@ public final class CommanderCardsAi {
     }
 
     /**
+     * ai-cards 10i (final round 4): equipment that gives defender (Peregrine Mask: defender, flying and first strike).
+     * Forge's pump logic skipped a creature that already had defender and would have stopped an attacker; it belongs only
+     * on a creature that already has defender, where the flying and first strike make a better blocker.
+     */
+    public static boolean givesDefender(final Card equipment) {
+        if (equipment == null || !equipment.isEquipment()) {
+            return false;
+        }
+        for (final forge.game.staticability.StaticAbility st : equipment.getStaticAbilities()) {
+            if (java.util.Arrays.asList(st.getParamOrDefault("AddKeyword", "").split(" & ")).contains("Defender")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Its creature that already has defender, the one with the most toughness; when there is none, nothing (or any, mandatory). */
+    public static Card defenderToEquip(final Player ai, final java.util.List<Card> list, final boolean mandatory) {
+        Card best = null;
+        for (final Card c : list) {
+            if (c.isCreature() && c.getController() == ai && c.hasKeyword(forge.game.keyword.Keyword.DEFENDER)
+                    && (best == null || c.getNetToughness() > best.getNetToughness())) {
+                best = c;
+            }
+        }
+        return best != null || !mandatory || list.isEmpty() ? best : list.get(0);
+    }
+
+    /**
      * ai-cards 10g (final round 4): "double target creature's power X times" (Exponential Growth). Forge's repeat AI
      * assumed a player target, so it never cast a spell aimed at a creature. Before combat on its own turn, it picks a
      * creature that can attack an opponent with no untapped creature to block it, and the least X that makes its power

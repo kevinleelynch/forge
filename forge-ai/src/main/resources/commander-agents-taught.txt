@@ -292,3 +292,5 @@ Mass Polymorph
 Exponential Growth
 # Final round 4 (0.36.0), group 4: an aura that blanks combat damage goes on an opponent's creature (ai-cards 10h)
 Ghostly Possession
+# Final round 4 (0.36.0), group 4: equipment that gives defender goes on a defender (ai-cards 10i)
+Peregrine Mask
