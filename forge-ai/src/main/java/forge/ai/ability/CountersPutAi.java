@@ -649,6 +649,11 @@ public class CountersPutAi extends CountersAi {
 
         boolean immediately = ComputerUtil.playImmediately(ai, sa);
 
+        // commander-agents ai-cards 10b: a creature sacrifice that gives up only a creature about to die anyway
+        final AiAbilityDecision sacrificed = CommanderCardsAi.sacrificeFor(ai, sa);
+        if (sacrificed != null) {
+            return sacrificed;
+        }
         if (!ComputerUtilCost.checkSacrificeCost(ai, abCost, source, sa, immediately)) {
             return new AiAbilityDecision(0, AiPlayDecision.CantAfford);
         }

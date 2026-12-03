@@ -278,3 +278,5 @@ Dance of the Manse
 Barbed Sextant
 Guild Globe
 Terrarion
+# Final round 4 (0.36.0), group 2: a creature about to die pays for a counter (ai-cards 10b)
+Bloodflow Connoisseur

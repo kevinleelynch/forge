@@ -2284,8 +2284,28 @@ public final class CommanderCardsAi {
             }
         }
         final ApiType api = sa.getApi();
-        if (sac == null || (api != ApiType.DealDamage && api != ApiType.Draw && api != ApiType.Token)) {
+        if (sac == null || (api != ApiType.DealDamage && api != ApiType.Draw && api != ApiType.Token
+                && api != ApiType.PutCounter)) {
             return null;
+        }
+        // ai-cards 10b (final round 4): "sacrifice a creature: put a +1/+1 counter on this" (Bloodflow Connoisseur) gives
+        // up only a creature about to die anyway, such as one an opponent's removal targets; anything else stays Forge's.
+        if (api == ApiType.PutCounter) {
+            if (sa.isSpell()) {
+                return null;
+            }
+            final java.util.List<forge.game.GameObject> doomed = forge.ai.ComputerUtil.predictThreatenedObjects(ai, null);
+            Card fodder = null;
+            for (final Card c : CardLists.getValidCards(ai.getCardsIn(ZoneType.Battlefield), sac.getType().split(";"), ai, host, sa)) {
+                if (c != host && doomed.contains(c) && (fodder == null || worth(c) < worth(fodder))) {
+                    fodder = c;
+                }
+            }
+            if (fodder == null) {
+                return null;
+            }
+            SACRIFICE.put(sa.getRootAbility(), fodder);
+            return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
         }
         // Final review C1: an amount that does not come from the sacrificed card is one Forge already judges (Siege-Gang
         // Commander, Retrofitter Foundry, Trading Post): a fixed draw or token count stays Forge's entirely, and fixed
