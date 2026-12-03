@@ -1438,6 +1438,10 @@ public class AttachAi extends SpellAbilityAi {
         if (CommanderCardsAi.blanksCombatDamage(attachSource)) {
             return CommanderCardsAi.creatureToBlank(ai, list, mandatory);
         }
+        // commander-agents ai-cards 10i: equipment that gives defender goes only on a creature with defender already (Peregrine Mask)
+        if (CommanderCardsAi.givesDefender(attachSource)) {
+            return CommanderCardsAi.defenderToEquip(ai, list, mandatory);
+        }
 
         // Some ChangeType cards are beneficial, and PrefPlayer should be changed to represent that
         List<Card> prefList = list;
