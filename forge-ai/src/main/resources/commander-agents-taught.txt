@@ -284,3 +284,7 @@ Bloodflow Connoisseur
 Incandescent Soulstoke
 # Final round 4 (0.36.0), group 2: every land made one basic type for a spell in hand (ai-cards 10d)
 Elsewhere Flask
+# Final round 4 (0.36.0), group 3: cantrips cast for the draw (10e), creatures traded for better ones (10f)
+Insist
+Manamorphose
+Mass Polymorph

@@ -60,6 +60,11 @@ public class DelayedTriggerAi extends SpellAbilityAi {
 
     @Override
     protected AiAbilityDecision canPlay(Player ai, SpellAbility sa) {
+        // commander-agents ai-cards 10e: a cantrip whose delayed trigger costs nothing (Insist)
+        final AiAbilityDecision forTheDraw = CommanderCardsAi.castsForTheDraw(ai, sa);
+        if (forTheDraw != null) {
+            return forTheDraw;
+        }
         // Card-specific logic
         String logic = sa.getParamOrDefault("AILogic", "");
         if (logic.equals("SpellCopy")) {

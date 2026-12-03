@@ -89,6 +89,11 @@ public class ManaAi extends SpellAbilityAi {
      */
     @Override
     protected AiAbilityDecision checkApiLogic(Player ai, SpellAbility sa) {
+        // commander-agents ai-cards 10e: a mana spell that pays itself back and draws a card (Manamorphose)
+        final AiAbilityDecision forTheDraw = CommanderCardsAi.castsForTheDraw(ai, sa);
+        if (forTheDraw != null) {
+            return forTheDraw;
+        }
         if (sa.hasParam("AILogic")) {
             return new AiAbilityDecision(100, AiPlayDecision.WillPlay); // handled elsewhere, does not meet the standard requirements
         }

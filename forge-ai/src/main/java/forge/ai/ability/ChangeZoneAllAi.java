@@ -20,6 +20,11 @@ import java.util.Map;
 public class ChangeZoneAllAi extends SpellAbilityAi {
     @Override
     protected AiAbilityDecision canPlay(Player ai, SpellAbility sa) {
+        // commander-agents ai-cards 10f: exile its creatures for better ones from its library (Mass Polymorph)
+        final AiAbilityDecision polymorph = CommanderCardsAi.polymorphsCreatures(ai, sa);
+        if (polymorph != null) {
+            return polymorph;
+        }
         // commander-agents ai-cards 3: exile its creatures before a wipe, replaced later (Synthetic Destiny)
         final AiAbilityDecision taught = CommanderCardsAi.hideFromWipe(ai, sa);
         if (taught != null) {
