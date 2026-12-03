@@ -3196,6 +3196,38 @@ public final class CommanderCardsAi {
     }
 
     /**
+     * ai-cards 10j (final round 4): "{0}: remove target attacking creature you control from combat and untap it"
+     * (Reconnaissance). Forge's AI never used it. After combat damage on its own turn, a free use untaps its tapped
+     * attacker, the best one, to block on the opponents' turns; before damage it changes nothing, since a creature removed
+     * before damage deals none. Null for other abilities.
+     */
+    public static AiAbilityDecision untapsAttackerAfterDamage(final Player ai, final SpellAbility sa) {
+        final SpellAbility untap = sa.getSubAbility();
+        if (sa.getApi() != ApiType.RemoveFromCombat || !sa.usesTargeting() || untap == null || untap.getApi() != ApiType.Untap
+                || sa.getPayCosts() == null || sa.getPayCosts().getTotalMana().getCMC() > 0 || !sa.getPayCosts().isReusuableResource()) {
+            return null;
+        }
+        final forge.game.phase.PhaseHandler ph = ai.getGame().getPhaseHandler();
+        final forge.game.combat.Combat combat = ai.getGame().getCombat();
+        if (!ph.isPlayerTurn(ai) || combat == null || ph.getPhase() != forge.game.phase.PhaseType.COMBAT_DAMAGE
+                && ph.getPhase() != forge.game.phase.PhaseType.COMBAT_END) {
+            return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+        }
+        Card best = null;
+        for (final Card c : combat.getAttackers()) {
+            if (c.getController() == ai && c.isTapped() && sa.canTarget(c) && (best == null || worth(c) > worth(best))) {
+                best = c;
+            }
+        }
+        if (best == null) {
+            return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+        }
+        sa.resetTargets();
+        sa.getTargets().add(best);
+        return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+    }
+
+    /**
      * ai-cards 10g (final round 4): "double target creature's power X times" (Exponential Growth). Forge's repeat AI
      * assumed a player target, so it never cast a spell aimed at a creature. Before combat on its own turn, it picks a
      * creature that can attack an opponent with no untapped creature to block it, and the least X that makes its power

@@ -294,3 +294,5 @@ Exponential Growth
 Ghostly Possession
 # Final round 4 (0.36.0), group 4: equipment that gives defender goes on a defender (ai-cards 10i)
 Peregrine Mask
+# Final round 4 (0.36.0), group 4: an attacker untapped after combat damage to block (ai-cards 10j)
+Reconnaissance

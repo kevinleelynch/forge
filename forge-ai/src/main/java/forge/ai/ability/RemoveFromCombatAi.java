@@ -15,6 +15,11 @@ public class RemoveFromCombatAi extends SpellAbilityAi {
         if (sent != null) {
             return sent;
         }
+        // commander-agents ai-cards 10j: its attacker untapped after combat damage, to block (Reconnaissance)
+        final AiAbilityDecision untapped = CommanderCardsAi.untapsAttackerAfterDamage(aiPlayer, sa);
+        if (untapped != null) {
+            return untapped;
+        }
         // disabled for the AI for now. Only for Gideon Jura at this time.
         return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
     }
