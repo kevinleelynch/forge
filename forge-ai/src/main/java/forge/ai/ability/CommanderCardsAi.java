@@ -1719,31 +1719,71 @@ public final class CommanderCardsAi {
 
     /**
      * A land's "tap, sacrifice this: add two mana" (Havenwood Battleground, Crystal Vein): Forge's AI paid with it even
-     * when tapping its lands would do, losing a land for nothing. Worth it only when the mana it can make without this
-     * sacrifice (its estimate, one less for this land tapped instead) falls short of the spell's mana value. Decided once
-     * a turn for each spell, before any of its payment taps a land (a test payment taps nothing, the real one does).
-     * True for other mana abilities.
+     * when tapping its lands would do, losing a land for nothing. Worth it only when the cost still unpaid cannot be met
+     * by its untapped permanents' mana abilities that sacrifice nothing (this land's own tap ability included): each
+     * colored shard from a source that can make that color, the rest one mana a source. True for other mana abilities.
+     * 0.34.1 (Codex adversarial review): the old estimate counted tapped sources, ignored colors and mana already paid,
+     * and cached its answer for the turn, so it could refuse the only legal payment (Crystal Vein beside tapped lands).
      */
-    public static boolean landSacrificeNeeded(final Player ai, final SpellAbility ma, final SpellAbility paidFor) {
+    public static boolean landSacrificeNeeded(final Player ai, final SpellAbility ma, final SpellAbility paidFor,
+            final forge.game.mana.ManaCostBeingPaid unpaid) {
         final Card host = ma.getHostCard();
-        if (host == null || !host.isLand() || paidFor == null || ma.getPayCosts() == null
+        if (host == null || !host.isLand() || paidFor == null || unpaid == null || ma.getPayCosts() == null
                 || !forge.ai.ComputerUtilCost.isSacrificeSelfCost(ma.getPayCosts())) {
             return true;
         }
-        final int turn = ai.getGame().getPhaseHandler().getTurn();
-        final int[] known = LAND_SACRIFICE.get(paidFor);
-        if (known != null && known[0] == turn) {
-            return known[1] == 1;
+        // each untapped source once, with the abilities it can tap for without sacrificing anything
+        final java.util.List<java.util.List<SpellAbility>> sources = new java.util.ArrayList<>();
+        for (final Card c : ai.getCardsIn(ZoneType.Battlefield)) {
+            // a test payment taps nothing, so the sources it already chose are skipped by the planner's own record
+            if (c.isTapped() || c.isCreature() && c.isSick()
+                    || forge.ai.AiCardMemory.isRememberedCard(ai, c, forge.ai.AiCardMemory.MemorySet.PAYS_TAP_COST)) {
+                continue;
+            }
+            final java.util.List<SpellAbility> taps = new java.util.ArrayList<>();
+            for (final SpellAbility m : c.getManaAbilities()) {
+                // a tap and nothing else: not a sacrifice, not a filter land's mana
+                if (m.getPayCosts() != null && !m.getPayCosts().getCostParts().isEmpty()
+                        && m.getPayCosts().getCostParts().stream().allMatch(part -> part instanceof forge.game.cost.CostTap)) {
+                    taps.add(m);
+                }
+            }
+            if (!taps.isEmpty()) {
+                sources.add(taps);
+            }
         }
-        final int needed = paidFor.getPayCosts() == null ? 0 : paidFor.getPayCosts().getTotalMana().getCMC();
-        final boolean need = forge.ai.ComputerUtilMana.getAvailableManaEstimate(ai, false) - 1 < needed;
-        LAND_SACRIFICE.put(paidFor, new int[] {turn, need ? 1 : 0});
-        return need;
+        int rest = 0;
+        for (final forge.card.mana.ManaCostShard shard : unpaid.getUnpaidShards()) {
+            boolean colored = false;
+            for (final byte color : forge.card.MagicColor.WUBRG) {
+                if (!shard.isGeneric() && !shard.isOr2Generic() && shard.isColor(color)) {
+                    colored = true;
+                }
+            }
+            if (!colored) {
+                rest++;
+                continue;
+            }
+            java.util.List<SpellAbility> found = null;
+            for (final java.util.List<SpellAbility> taps : sources) {
+                for (final SpellAbility m : taps) {
+                    for (final byte color : forge.card.MagicColor.WUBRG) {
+                        if (shard.isColor(color) && m.getManaPart().canProduce(forge.card.MagicColor.toShortString(color), m)) {
+                            found = taps;
+                        }
+                    }
+                }
+                if (found != null) {
+                    break;
+                }
+            }
+            if (found == null) {
+                return true;
+            }
+            sources.remove(found);
+        }
+        return sources.size() < rest;
     }
-
-    /** landSacrificeNeeded's answer for each spell, with the turn it was given. */
-    private static final java.util.Map<SpellAbility, int[]> LAND_SACRIFICE =
-            java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
 
     /** What creatures with toughness at most dmg are worth for each side: {theirs, mine}. */
     static int[] killedBy(final Player ai, final Iterable<Card> creatures, final java.util.function.ToIntFunction<Card> dmg) {
