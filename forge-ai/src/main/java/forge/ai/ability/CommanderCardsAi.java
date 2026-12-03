@@ -2291,7 +2291,10 @@ public final class CommanderCardsAi {
         // ai-cards 10b (final round 4): "sacrifice a creature: put a +1/+1 counter on this" (Bloodflow Connoisseur) gives
         // up only a creature about to die anyway, such as one an opponent's removal targets; anything else stays Forge's.
         if (api == ApiType.PutCounter) {
-            if (sa.isSpell()) {
+            // final review M1 and M2: no plan left from an earlier decision, and only a cost of exactly one creature
+            // (not Zopandrel's two, Jolene's Treasures or Copper-Leaf Angel's X lands)
+            SACRIFICE.remove(sa.getRootAbility());
+            if (sa.isSpell() || !"Creature".equals(sac.getType()) || !"1".equals(sac.getAmount())) {
                 return null;
             }
             final java.util.List<forge.game.GameObject> doomed = forge.ai.ComputerUtil.predictThreatenedObjects(ai, null);
@@ -3163,7 +3166,20 @@ public final class CommanderCardsAi {
                 best = c;
             }
         }
-        return best != null || !mandatory || list.isEmpty() ? best : list.get(0);
+        return best != null || !mandatory ? best : leastValued(ai, list);
+    }
+
+    /** Final review M7: a forced attach with no good choice goes on its least valuable creature, else the least valuable card. */
+    static Card leastValued(final Player ai, final java.util.List<Card> list) {
+        Card least = null;
+        for (final Card c : list) {
+            final boolean mine = c.getController() == ai;
+            final boolean leastMine = least != null && least.getController() == ai;
+            if (least == null || mine && !leastMine || mine == leastMine && worth(c) < worth(least)) {
+                least = c;
+            }
+        }
+        return least;
     }
 
     /**
@@ -3175,12 +3191,17 @@ public final class CommanderCardsAi {
         if (equipment == null || !equipment.isEquipment()) {
             return false;
         }
+        boolean defender = false;
         for (final forge.game.staticability.StaticAbility st : equipment.getStaticAbilities()) {
+            // final review M8: equipment that also grants an ability (Dragon Throne of Tarkir) stays Forge's
+            if (st.hasParam("AddAbility") || st.hasParam("AddTrigger") || st.hasParam("AddStaticAbility")) {
+                return false;
+            }
             if (java.util.Arrays.asList(st.getParamOrDefault("AddKeyword", "").split(" & ")).contains("Defender")) {
-                return true;
+                defender = true;
             }
         }
-        return false;
+        return defender;
     }
 
     /** Its creature that already has defender, the one with the most toughness; when there is none, nothing (or any, mandatory). */
@@ -3192,7 +3213,7 @@ public final class CommanderCardsAi {
                 best = c;
             }
         }
-        return best != null || !mandatory || list.isEmpty() ? best : list.get(0);
+        return best != null || !mandatory ? best : leastValued(ai, list);
     }
 
     /**
@@ -3229,9 +3250,10 @@ public final class CommanderCardsAi {
 
     /**
      * ai-cards 10g (final round 4): "double target creature's power X times" (Exponential Growth). Forge's repeat AI
-     * assumed a player target, so it never cast a spell aimed at a creature. Before combat on its own turn, it picks a
-     * creature that can attack an opponent with no untapped creature to block it, and the least X that makes its power
-     * at least that opponent's life, when X can be paid. Null for other spells.
+     * assumed a player target, so it never cast a spell aimed at a creature. Before combat on its own turn, when no
+     * opponent has an untapped creature or a planeswalker, it picks a creature that can attack and the least X that makes
+     * its power at least the most life among the opponents (lethal whichever one the attack goes to), when X can be
+     * paid. Null for other spells.
      */
     public static AiAbilityDecision doublesForLethal(final Player ai, final SpellAbility sa) {
         final SpellAbility pump = sa.getAdditionalAbility("RepeatSubAbility");
@@ -3243,25 +3265,31 @@ public final class CommanderCardsAi {
         if (!ph.isPlayerTurn(ai) || ph.getPhase() != forge.game.phase.PhaseType.MAIN1) {
             return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
         }
-        final int most = forge.ai.ComputerUtilCost.setMaxXValue(sa, ai, false);
+        // final review I2: Forge's attack chooses its own defender (or a planeswalker), so the doubled power must be
+        // lethal against whichever opponent it attacks: every opponent without untapped blockers or planeswalkers, and
+        // the power at least the most life among them
+        int life = 0;
         for (final Player p : ai.getOpponents()) {
-            if (!CardLists.filter(p.getCreaturesInPlay(), c -> c.isUntapped()).isEmpty() || !p.canLoseLife()) {
+            if (!CardLists.filter(p.getCreaturesInPlay(), c -> c.isUntapped()).isEmpty() || !p.getPlaneswalkersInPlay().isEmpty()
+                    || !p.canLoseLife()) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+            }
+            life = Math.max(life, p.getLife());
+        }
+        final int most = forge.ai.ComputerUtilCost.setMaxXValue(sa, ai, false);
+        for (final Card c : ai.getCreaturesInPlay()) {
+            if (!sa.canTarget(c) || !forge.game.combat.CombatUtil.canAttack(c) || c.getNetPower() <= 0) {
                 continue;
             }
-            for (final Card c : ai.getCreaturesInPlay()) {
-                if (!sa.canTarget(c) || !forge.game.combat.CombatUtil.canAttack(c, p) || c.getNetPower() <= 0) {
-                    continue;
-                }
-                int x = 0;
-                for (long power = c.getNetPower(); power < p.getLife(); power *= 2) {
-                    x++;
-                }
-                if (x >= 1 && x <= most) {
-                    sa.setXManaCostPaid(x);
-                    sa.resetTargets();
-                    sa.getTargets().add(c);
-                    return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
-                }
+            int x = 0;
+            for (long power = c.getNetPower(); power < life; power *= 2) {
+                x++;
+            }
+            if (x >= 1 && x <= most) {
+                sa.setXManaCostPaid(x);
+                sa.resetTargets();
+                sa.getTargets().add(c);
+                return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
             }
         }
         sa.setXManaCostPaid(null);
@@ -3287,7 +3315,12 @@ public final class CommanderCardsAi {
         }
         final CardCollection mine = CardLists.filter(ai.getCardsIn(ZoneType.Battlefield), Card::isCreature);
         final CardCollection library = CardLists.filter(ai.getCardsIn(ZoneType.Library), Card::isCreature);
-        if (mine.isEmpty() || library.size() < mine.size()) {
+        // final review M6: after combat only, so attackers are not traded for summoning sick ones; and never its own
+        // commander (back to the command zone, taxed) or a creature it controls but does not own (exiled for good)
+        final forge.game.phase.PhaseHandler ph = ai.getGame().getPhaseHandler();
+        if (mine.isEmpty() || library.size() < mine.size() || !ph.isPlayerTurn(ai)
+                || ph.getPhase() != forge.game.phase.PhaseType.MAIN2
+                || mine.anyMatch(c -> c.isCommander() || c.getOwner() != ai)) {
             return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
         }
         int exiled = 0;
@@ -3321,24 +3354,42 @@ public final class CommanderCardsAi {
                 || !sub.hasParam("RemoveLandTypes")) {
             return null;
         }
+        // final review M5: an activation that costs mana (Terraformer) stays Forge's; no type kept from an earlier decision
+        LAND_TYPE.remove(sa.getRootAbility());
+        if (sa.getPayCosts() != null && sa.getPayCosts().hasManaCost()) {
+            return null;
+        }
         final forge.game.phase.PhaseHandler ph = ai.getGame().getPhaseHandler();
         if (!ph.isPlayerTurn(ai) || !ph.getPhase().isMain()) {
             return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
         }
+        // final review C1: while any spell in its hand can be paid now, it casts that first; retyping every land could
+        // make it unpayable
+        for (final Card c : ai.getCardsIn(ZoneType.Hand)) {
+            for (final SpellAbility spell : c.isLand() ? java.util.List.<SpellAbility>of() : c.getSpells()) {
+                spell.setActivatingPlayer(ai);
+                if (forge.ai.ComputerUtilMana.canPayManaCost(spell, ai, 0, false)) {
+                    return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+                }
+            }
+        }
         final int lands = CardLists.filter(ai.getCardsIn(ZoneType.Battlefield), c -> c.isLand() && c.isUntapped()).size();
         for (final Card c : ai.getCardsIn(ZoneType.Hand)) {
-            if (c.isLand()) {
+            // final review C1: only a permanent it casts at sorcery speed (a creature it wants on the battlefield), not
+            // an instant or a flash card it has no use for now
+            if (c.isLand() || !c.isPermanent() || c.hasKeyword(forge.game.keyword.Keyword.FLASH)) {
                 continue;
             }
             final forge.card.mana.ManaCost cost = c.getManaCost();
             final byte colors = cost.getColorProfile();
-            if (Integer.bitCount(colors & 0xFF) != 1 || cost.countX() > 0 || cost.hasHybrid() || cost.hasPhyrexian()
-                    || cost.getCMC() > lands) {
+            if (Integer.bitCount(colors & 0xFF) != 1 || cost.countX() > 0 || cost.hasHybrid() || cost.hasPhyrexian()) {
                 continue;
             }
             for (final SpellAbility spell : c.getSpells()) {
                 spell.setActivatingPlayer(ai);
-                if (forge.ai.ComputerUtilMana.canPayManaCost(spell, ai, 0, false)) {
+                // final review C1: the full cost with taxes (Thalia) must fit the lands, not only the printed one
+                if (spell.getPayCosts() == null || forge.ai.ComputerUtilMana.calculateManaCost(spell.getPayCosts(), spell, ai,
+                        true, 0, false).getConvertedManaCost() > lands) {
                     continue;
                 }
                 for (int i = 0; i < forge.card.MagicColor.WUBRG.length; i++) {
@@ -3405,7 +3456,8 @@ public final class CommanderCardsAi {
             }
         }
         final forge.game.spellability.AbilityManaPart mp = ma.getManaPart();
-        if (!sacrificesItself || mp == null || mp.isSpecialMana() || !(mp.isAnyMana() || mp.isComboMana())) {
+        // final review M4: a tap too, so a creature that sacrifices itself for mana (Verdant Eidolon) is not reached
+        if (!sacrificesItself || !ma.getPayCosts().hasTapCost() || mp == null || mp.isSpecialMana() || !(mp.isAnyMana() || mp.isComboMana())) {
             return false;
         }
         final int amount = forge.game.ability.AbilityUtils.calculateAmount(ma.getHostCard(),

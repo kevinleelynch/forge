@@ -259,6 +259,10 @@ public class ComputerUtilMana {
             // stable partition: filter abilities after the other non-creature sources but before creatures
             // (or to the front when they're needed)
             final List<SpellAbility> filters = new ArrayList<>();
+            // commander-agents ai-cards 10a, final review: a color converter makes only what it costs, so it is never a
+            // filter worth using early; it goes last of all, after creatures and used-up sources
+            final List<SpellAbility> converters = new ArrayList<>();
+            newAbilities.removeIf(m -> forge.ai.ability.CommanderCardsAi.convertsColors(m) && converters.add(m));
             newAbilities.removeIf(m -> getManaToActivate(m) > 0 && filters.add(m));
             // creatures go behind the non-creature sources that can be used again, but stay ahead of
             // sources that are used up (Treasures, sacrifice outlets), which cost more than a tap
@@ -271,6 +275,7 @@ public class ComputerUtilMana {
             newAbilities.addAll(filtersFirst ? 0 : newAbilities.size(), filters);
             newAbilities.addAll(creatures);
             newAbilities.addAll(usedUp);
+            newAbilities.addAll(converters);
 
             if (DEBUG_MANA_PAYMENT) {
                 System.out.println("Sorted Abilities: " + newAbilities);
