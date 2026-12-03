@@ -290,3 +290,5 @@ Manamorphose
 Mass Polymorph
 # Final round 4 (0.36.0), group 4: a creature's power doubled for lethal (ai-cards 10g)
 Exponential Growth
+# Final round 4 (0.36.0), group 4: an aura that blanks combat damage goes on an opponent's creature (ai-cards 10h)
+Ghostly Possession

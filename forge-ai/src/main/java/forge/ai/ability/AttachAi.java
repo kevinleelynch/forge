@@ -1434,6 +1434,10 @@ public class AttachAi extends SpellAbilityAi {
         if ("InstantReequipPowerBuff".equals(logic)) {
             return attachAIInstantReequipPreference(sa, attachSource);
         }
+        // commander-agents ai-cards 10h: an aura that prevents its creature's combat damage blanks an opponent's (Ghostly Possession)
+        if (CommanderCardsAi.blanksCombatDamage(attachSource)) {
+            return CommanderCardsAi.creatureToBlank(ai, list, mandatory);
+        }
 
         // Some ChangeType cards are beneficial, and PrefPlayer should be changed to represent that
         List<Card> prefList = list;

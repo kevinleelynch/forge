@@ -3138,6 +3138,35 @@ public final class CommanderCardsAi {
     }
 
     /**
+     * ai-cards 10h (final round 4): an aura whose creature deals and is dealt no combat damage (Ghostly Possession: "all
+     * combat damage that would be dealt to and dealt by enchanted creature is prevented"). Its card file says Pump, so
+     * Forge's AI put it on its own creature and stopped that creature's damage; it belongs on an opponent's attacker.
+     */
+    public static boolean blanksCombatDamage(final Card aura) {
+        if (aura == null || !aura.isAura()) {
+            return false;
+        }
+        for (final forge.game.staticability.StaticAbility st : aura.getStaticAbilities()) {
+            if (st.getParamOrDefault("AddKeyword", "").contains("Prevent all combat damage that would be dealt to and dealt by")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** The opponent's creature with the most power to put such an aura on; when there is none, nothing (or any, mandatory). */
+    public static Card creatureToBlank(final Player ai, final java.util.List<Card> list, final boolean mandatory) {
+        Card best = null;
+        for (final Card c : list) {
+            if (c.isCreature() && c.getController().isOpponentOf(ai) && c.getNetPower() > 0
+                    && (best == null || c.getNetPower() > best.getNetPower())) {
+                best = c;
+            }
+        }
+        return best != null || !mandatory || list.isEmpty() ? best : list.get(0);
+    }
+
+    /**
      * ai-cards 10g (final round 4): "double target creature's power X times" (Exponential Growth). Forge's repeat AI
      * assumed a player target, so it never cast a spell aimed at a creature. Before combat on its own turn, it picks a
      * creature that can attack an opponent with no untapped creature to block it, and the least X that makes its power
