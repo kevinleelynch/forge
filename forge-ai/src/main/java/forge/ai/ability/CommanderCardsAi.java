@@ -3137,6 +3137,47 @@ public final class CommanderCardsAi {
                 ? new AiAbilityDecision(100, AiPlayDecision.WillPlay) : new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
     }
 
+    /**
+     * ai-cards 10g (final round 4): "double target creature's power X times" (Exponential Growth). Forge's repeat AI
+     * assumed a player target, so it never cast a spell aimed at a creature. Before combat on its own turn, it picks a
+     * creature that can attack an opponent with no untapped creature to block it, and the least X that makes its power
+     * at least that opponent's life, when X can be paid. Null for other spells.
+     */
+    public static AiAbilityDecision doublesForLethal(final Player ai, final SpellAbility sa) {
+        final SpellAbility pump = sa.getAdditionalAbility("RepeatSubAbility");
+        if (!sa.isSpell() || sa.getApi() != ApiType.Repeat || !sa.usesTargeting() || pump == null
+                || pump.getApi() != ApiType.Pump || !"Double".equals(pump.getParam("NumAtt")) || !sa.costHasManaX()) {
+            return null;
+        }
+        final forge.game.phase.PhaseHandler ph = ai.getGame().getPhaseHandler();
+        if (!ph.isPlayerTurn(ai) || ph.getPhase() != forge.game.phase.PhaseType.MAIN1) {
+            return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+        }
+        final int most = forge.ai.ComputerUtilCost.setMaxXValue(sa, ai, false);
+        for (final Player p : ai.getOpponents()) {
+            if (!CardLists.filter(p.getCreaturesInPlay(), c -> c.isUntapped()).isEmpty() || !p.canLoseLife()) {
+                continue;
+            }
+            for (final Card c : ai.getCreaturesInPlay()) {
+                if (!sa.canTarget(c) || !forge.game.combat.CombatUtil.canAttack(c, p) || c.getNetPower() <= 0) {
+                    continue;
+                }
+                int x = 0;
+                for (long power = c.getNetPower(); power < p.getLife(); power *= 2) {
+                    x++;
+                }
+                if (x >= 1 && x <= most) {
+                    sa.setXManaCostPaid(x);
+                    sa.resetTargets();
+                    sa.getTargets().add(c);
+                    return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+                }
+            }
+        }
+        sa.setXManaCostPaid(null);
+        return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+    }
+
     /** How much more each creature it would reveal must be worth, on average, than one it exiles. */
     static final int POLYMORPH_GAIN = 50;
 

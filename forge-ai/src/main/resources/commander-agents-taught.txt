@@ -288,3 +288,5 @@ Elsewhere Flask
 Insist
 Manamorphose
 Mass Polymorph
+# Final round 4 (0.36.0), group 4: a creature's power doubled for lethal (ai-cards 10g)
+Exponential Growth
