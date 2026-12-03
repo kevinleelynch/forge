@@ -459,7 +459,7 @@ public class ComputerUtilMana {
                 continue;
             }
             // commander-agents ai-cards 4: a land sacrifices itself for mana only when tapping cannot pay (Havenwood)
-            if (!forge.ai.ability.CommanderCardsAi.landSacrificeNeeded(ai, ma, sa)) {
+            if (!forge.ai.ability.CommanderCardsAi.landSacrificeNeeded(ai, ma, sa, cost)) {
                 continue;
             }
 
