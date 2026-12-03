@@ -451,7 +451,8 @@ public class ChangeZoneAi extends SpellAbilityAi {
             }
         }
 
-        if (ComputerUtil.waitForBlocking(sa)) {
+        // commander-agents ai-cards 10c: a creature put in with haste to attack comes in before attackers, not after blocks
+        if (ComputerUtil.waitForBlocking(sa) && !forge.ai.ability.CommanderCardsAi.putsInToAttack(ai, sa)) {
             return new AiAbilityDecision(0, AiPlayDecision.WaitForCombat);
         }
 
