@@ -18,6 +18,11 @@ public class RepeatAi extends SpellAbilityAi {
 
     @Override
     protected AiAbilityDecision canPlay(Player ai, SpellAbility sa) {
+        // commander-agents ai-cards 10g: double a creature's power X times for lethal (Exponential Growth)
+        final AiAbilityDecision lethal = CommanderCardsAi.doublesForLethal(ai, sa);
+        if (lethal != null) {
+            return lethal;
+        }
         final Player opp = AiAttackController.choosePreferredDefenderPlayer(ai);
         String logic = sa.getParamOrDefault("AILogic", "");
 
