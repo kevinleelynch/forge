@@ -3108,6 +3108,70 @@ public final class CommanderCardsAi {
         return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
     }
 
+    /**
+     * ai-cards 10e (final round 4): a cheap spell whose worth is its draw, with a first effect that costs nothing:
+     * "the next creature spell you cast this turn can't be countered; draw a card" (Insist), "add two mana in any
+     * combination of colors; draw a card" (Manamorphose, its mana at least its cost). Forge's AI had no reason to cast
+     * either. Cast in its own main phase. Null for other spells, and for one with an AI logic of its own (Summitfest
+     * Closing Ceremony's ManaRitual).
+     */
+    public static AiAbilityDecision castsForTheDraw(final Player ai, final SpellAbility sa) {
+        if (!sa.isSpell() || sa.getHostCard() == null || sa.hasParam("AILogic")) {
+            return null;
+        }
+        final SpellAbility draw = sa.getSubAbility();
+        if (draw == null || draw.getApi() != ApiType.Draw || draw.getSubAbility() != null
+                || !"1".equals(draw.getParamOrDefault("NumCards", "1")) || !"You".equals(draw.getParamOrDefault("Defined", "You"))) {
+            return null;
+        }
+        if (sa.getApi() == ApiType.Mana) {
+            final int made = forge.game.ability.AbilityUtils.calculateAmount(sa.getHostCard(), sa.getParamOrDefault("Amount", "1"), sa);
+            if (made < sa.getHostCard().getCMC()) {
+                return null;
+            }
+        } else if (sa.getApi() != ApiType.DelayedTrigger || !"True".equals(sa.getParam("ThisTurn"))) {
+            return null;
+        }
+        final forge.game.phase.PhaseHandler ph = ai.getGame().getPhaseHandler();
+        return ph.isPlayerTurn(ai) && ph.getPhase().isMain()
+                ? new AiAbilityDecision(100, AiPlayDecision.WillPlay) : new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+    }
+
+    /** How much more each creature it would reveal must be worth, on average, than one it exiles. */
+    static final int POLYMORPH_GAIN = 50;
+
+    /**
+     * ai-cards 10f (final round 4): "exile all creatures you control, then reveal until that many creature cards and put
+     * them onto the battlefield" (Mass Polymorph). Forge's AI had no logic for it. Cast when its library holds at least
+     * as many creature cards as it controls creatures and those creature cards are worth, on average, clearly more than
+     * the creatures it exiles (tokens become real creatures; good creatures are kept). Its deck's contents, not their
+     * order, are what a player knows. Null for other spells.
+     */
+    public static AiAbilityDecision polymorphsCreatures(final Player ai, final SpellAbility sa) {
+        final SpellAbility dig = sa.getSubAbility();
+        if (!sa.isSpell() || sa.getApi() != ApiType.ChangeZoneAll || !"Exile".equals(sa.getParam("Destination"))
+                || !"Creature.YouCtrl".equals(sa.getParam("ChangeType")) || dig == null || dig.getApi() != ApiType.DigUntil
+                || !"Battlefield".equals(dig.getParam("FoundDestination"))) {
+            return null;
+        }
+        final CardCollection mine = CardLists.filter(ai.getCardsIn(ZoneType.Battlefield), Card::isCreature);
+        final CardCollection library = CardLists.filter(ai.getCardsIn(ZoneType.Library), Card::isCreature);
+        if (mine.isEmpty() || library.size() < mine.size()) {
+            return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+        }
+        int exiled = 0;
+        for (final Card c : mine) {
+            exiled += worth(c);
+        }
+        long revealed = 0;
+        for (final Card c : library) {
+            revealed += worth(c);
+        }
+        final long expected = revealed * mine.size() / library.size();
+        return expected > exiled + (long) POLYMORPH_GAIN * mine.size()
+                ? new AiAbilityDecision(100, AiPlayDecision.WillPlay) : new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+    }
+
     /** The basic land type retypesLandsFor chose for each decision, for the type choice to make. */
     private static final java.util.Map<SpellAbility, String> LAND_TYPE = new java.util.WeakHashMap<>();
 
