@@ -2167,7 +2167,8 @@ public class ComputerUtilMana {
             }
             // a mana ability that itself costs mana is only usable if it's a simple net-positive
             final Cost cost = a.getPayCosts();
-            if (cost.hasManaCost() && !isFilterManaAbility(a)) {
+            // commander-agents ai-cards 10a: and a color converter that sacrifices itself (Guild Globe)
+            if (cost.hasManaCost() && !isFilterManaAbility(a) && !forge.ai.ability.CommanderCardsAi.convertsColors(a)) {
                 continue;
             }
 

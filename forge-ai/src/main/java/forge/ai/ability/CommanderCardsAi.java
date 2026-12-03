@@ -3087,4 +3087,37 @@ public final class CommanderCardsAi {
         sa.getTargets().add(best);
         return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
     }
+
+    /**
+     * ai-cards 10a (final round 4, mana sources): "{2}, {T}, sacrifice this: add two mana of different colors" (Guild
+     * Globe, Terrarion, Barbed Sextant). Forge's AI pays with a mana ability that costs mana only when it makes more
+     * than it costs (a filter, ComputerUtilMana.isFilterManaAbility), so a color converter that sacrifices itself was
+     * never used, and a spell it alone could pay for was never cast. True for a mana ability whose only costs are mana
+     * with no X, a tap and sacrificing itself, that makes at least as much as it costs in a choice of colors. It is a
+     * one-use source, so Forge's planner lists it after every reusable one and spends it only when they fall short.
+     */
+    public static boolean convertsColors(final SpellAbility ma) {
+        if (ma.getApi() != ApiType.Mana || ma.getPayCosts() == null || !ma.getPayCosts().hasManaCost()) {
+            return false;
+        }
+        final forge.card.mana.ManaCost cost = ma.getPayCosts().getCostMana().getMana();
+        if (cost.countX() > 0 || cost.getCMC() <= 0) {
+            return false;
+        }
+        boolean sacrificesItself = false;
+        for (final forge.game.cost.CostPart part : ma.getPayCosts().getCostParts()) {
+            if (part instanceof forge.game.cost.CostSacrifice && part.payCostFromSource()) {
+                sacrificesItself = true;
+            } else if (!(part instanceof forge.game.cost.CostPartMana) && !(part instanceof forge.game.cost.CostTap)) {
+                return false;
+            }
+        }
+        final forge.game.spellability.AbilityManaPart mp = ma.getManaPart();
+        if (!sacrificesItself || mp == null || mp.isSpecialMana() || !(mp.isAnyMana() || mp.isComboMana())) {
+            return false;
+        }
+        final int amount = forge.game.ability.AbilityUtils.calculateAmount(ma.getHostCard(),
+                ma.getParamOrDefault("Amount", "1"), ma);
+        return amount >= cost.getCMC();
+    }
 }
