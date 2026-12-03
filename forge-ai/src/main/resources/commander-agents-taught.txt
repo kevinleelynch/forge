@@ -282,3 +282,5 @@ Terrarion
 Bloodflow Connoisseur
 # Final round 4 (0.36.0), group 2: a creature put in with haste comes in before attackers (ai-cards 10c)
 Incandescent Soulstoke
+# Final round 4 (0.36.0), group 2: every land made one basic type for a spell in hand (ai-cards 10d)
+Elsewhere Flask

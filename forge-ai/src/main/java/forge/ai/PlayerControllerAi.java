@@ -803,6 +803,11 @@ public class PlayerControllerAi extends PlayerController {
         if (ban != null) {
             return ban;
         }
+        // commander-agents ai-cards 10d: the land type Elsewhere Flask was used for
+        final String landType = forge.ai.ability.CommanderCardsAi.landTypeFor(sa);
+        if (landType != null && validTypes.contains(landType)) {
+            return landType;
+        }
         String chosen = ComputerUtil.chooseSomeType(player, kindOfType, sa, validTypes);
         if (StringUtils.isBlank(chosen) && !validTypes.isEmpty()) {
             chosen = validTypes.iterator().next();
