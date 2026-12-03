@@ -458,10 +458,6 @@ public class ComputerUtilMana {
             if (!ManaSacrifice.worthIt(ai, ma, sa)) {
                 continue;
             }
-            // commander-agents ai-cards 4: a land sacrifices itself for mana only when tapping cannot pay (Havenwood)
-            if (!forge.ai.ability.CommanderCardsAi.landSacrificeNeeded(ai, ma, sa, cost)) {
-                continue;
-            }
 
             // these should come last since they reserve the paying cards
             // (this means if a mana ability has both parts it doesn't currently undo reservations if the second part fails)
