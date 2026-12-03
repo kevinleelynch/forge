@@ -274,3 +274,7 @@ Footbottom Feast
 Hour of Eternity
 Momentous Fall
 Dance of the Manse
+# Final round 4 (0.36.0), group 1: color converters that sacrifice themselves (ai-cards 10a)
+Barbed Sextant
+Guild Globe
+Terrarion
