@@ -3109,6 +3109,29 @@ public final class CommanderCardsAi {
     }
 
     /**
+     * ai-cards 10c (final round 4): "{1}{R}, {T}: put an Elemental from your hand onto the battlefield; it gains haste;
+     * sacrifice it at end of turn" (Incandescent Soulstoke). Forge's AI waited for blockers before using it, so the
+     * creature always came in too late to attack. True on the AI's own turn, up to the beginning of combat, when its hand
+     * holds a creature the ability can put in with haste.
+     */
+    public static boolean putsInToAttack(final Player ai, final SpellAbility sa) {
+        if (sa.getApi() != ApiType.ChangeZone || !"Hand".equals(sa.getParam("Origin"))
+                || !"Battlefield".equals(sa.getParam("Destination")) || !sa.hasParam("ChangeType")) {
+            return false;
+        }
+        final SpellAbility sub = sa.getSubAbility();
+        if (sub == null || sub.getApi() != ApiType.Animate || !sub.getParamOrDefault("Keywords", "").contains("Haste")) {
+            return false;
+        }
+        final forge.game.phase.PhaseHandler ph = ai.getGame().getPhaseHandler();
+        if (!ph.isPlayerTurn(ai) || ph.getPhase().isAfter(forge.game.phase.PhaseType.COMBAT_BEGIN)) {
+            return false;
+        }
+        return CardLists.getValidCards(ai.getCardsIn(ZoneType.Hand), sa.getParam("ChangeType").split(","), ai,
+                sa.getHostCard(), sa).anyMatch(Card::isCreature);
+    }
+
+    /**
      * ai-cards 10a (final round 4, mana sources): "{2}, {T}, sacrifice this: add two mana of different colors" (Guild
      * Globe, Terrarion, Barbed Sextant). Forge's AI pays with a mana ability that costs mana only when it makes more
      * than it costs (a filter, ComputerUtilMana.isFilterManaAbility), so a color converter that sacrifices itself was
