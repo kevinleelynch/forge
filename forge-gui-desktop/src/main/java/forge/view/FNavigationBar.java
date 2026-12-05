@@ -132,6 +132,11 @@ public class FNavigationBar extends FTitleBarBase {
         return null;
     }
 
+    /** commander-agents leave-closes-tab 2 (0.38.1): whether a screen still has its tab, so the app's bar can drop it. */
+    public boolean hasTab(final FScreen screen) {
+        return getTab(screen) != null;
+    }
+
     public boolean canSwitch(final FScreen toScreen) {
         return (selectedTab == null || selectedTab.screen.onSwitching(toScreen));
     }
