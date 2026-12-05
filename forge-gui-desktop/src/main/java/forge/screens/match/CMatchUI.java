@@ -988,6 +988,12 @@ public final class CMatchUI
 
     @Override
     public void updatePlayerControl() {
+        // commander-agents leave-closes-tab 2 (0.38.1): laid out only while this match is the screen shown. On another
+        // screen the layout below loaded that screen's layout and threw "illegal component position" (a game ending
+        // while the host was on Home); switching back to the match runs this again from initialize().
+        if (screen != null && Singletons.getControl().getCurrentScreen() != screen) {
+            return;
+        }
         initHandViews();
         FloatingZone.registerZoneDocs(this, getLocalPlayers());
         SLayoutIO.loadLayout(null);
