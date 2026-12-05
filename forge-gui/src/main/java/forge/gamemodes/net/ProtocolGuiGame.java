@@ -528,6 +528,15 @@ public class ProtocolGuiGame extends NetworkGuiGame implements IHasForgeLog {
         send(ProtocolMethod.showErrorDialog, message, title);
     }
 
+    /**
+     * commander-agents friend-gone (0.39.0 review): a yes or no question that is never held for a drop and never lets a
+     * held question go. Null when the player's connection is down or goes before the answer.
+     */
+    public Boolean askConfirmUnheld(final String message, final String title, final String yesButtonText, final String noButtonText, final boolean defaultYes) {
+        if (paused) { return null; }
+        return sender.sendAndWait(ProtocolMethod.showConfirmDialog, message, title, yesButtonText, noButtonText, defaultYes);
+    }
+
     @Override
     public boolean showConfirmDialog(final String message, final String title, final String yesButtonText, final String noButtonText, final boolean defaultYes) {
         final Boolean result = sendAndWait(ProtocolMethod.showConfirmDialog, message, title, yesButtonText, noButtonText, defaultYes);
