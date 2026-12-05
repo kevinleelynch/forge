@@ -412,15 +412,17 @@ public class VMatchUI implements IVTopLevelUI {
 
     @Override
     public boolean onClosing(final FScreen screen) {
-        if (!Singletons.getControl().getCurrentScreen().equals(screen)) {
-            // Switch to this screen if not already showing
-            Singletons.getControl().setCurrentScreen(screen);
-        }
-
+        // commander-agents leave-closes-tab (0.38.1): a tab the app closes itself (no concede question) closes where it
+        // is, so a person on another screen is not pulled to the table and then to Home.
         if (bypassConcedeOnClose) {
             bypassConcedeOnClose = false;
             SoundSystem.instance.setBackgroundMusic(MusicPlaylist.MENUS);
             return true;
+        }
+
+        if (!Singletons.getControl().getCurrentScreen().equals(screen)) {
+            // Switch to this screen if not already showing
+            Singletons.getControl().setCurrentScreen(screen);
         }
 
         if (control.concede()) {
