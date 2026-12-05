@@ -1175,6 +1175,29 @@ public final class FServerManager implements IHasForgeLog, HostingServer.Server 
         return false;
     }
 
+    /**
+     * commander-agents friend-gone (0.39.0): frees the held seat of a player who left on purpose (Leave the game), as
+     * /skipreconnect does, with its own chat line. False when the seat was not held (taken back, or never held).
+     */
+    public boolean releaseLeftSeat(final String username) {
+        final Hold hold = holds.remove(username);
+        if (hold == null) {
+            return false;
+        }
+        netLog.info("[Reconnect] {} left on purpose; the seat is free", username);
+        disconnectedClients.remove(username, hold.client());
+        final RemoteClient client = hold.client();
+        dropPending(username);
+        final Timer timer = reconnectTimers.remove(username);
+        if (timer != null) { timer.cancel(); }
+        if (isMatchActive()) {
+            convertToAI(client);
+        }
+        localLobby.disconnectPlayer(client.getIndex());
+        broadcast(new MessageEvent(String.format("%s left game night.", username)));
+        return true;
+    }
+
     private boolean handleSkipReconnectCommand(final String command) {
         final String target = resolveDisconnectedTarget(command, "/skipreconnect");
         if (target == null) { return true; }

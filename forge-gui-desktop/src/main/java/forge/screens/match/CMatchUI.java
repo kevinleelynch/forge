@@ -1520,8 +1520,25 @@ public final class CMatchUI
         return GuiDialog.confirm(c, question, defaultIsYes, options, this);
     }
 
+    /**
+     * commander-agents friend-gone (0.39.0): the app may show its own yes or no questions in its own look. Returns the
+     * answer, or null to let Forge ask.
+     */
+    public interface ConfirmAsk {
+        Boolean ask(String message, String title, String yesButtonText, String noButtonText, boolean defaultYes);
+    }
+
+    public static volatile ConfirmAsk confirmAsk;
+
     @Override
     public boolean showConfirmDialog(final String message, final String title, final String yesButtonText, final String noButtonText, final boolean defaultYes) {
+        final ConfirmAsk app = confirmAsk;
+        if (app != null) {
+            final Boolean mine = app.ask(message, title, yesButtonText, noButtonText, defaultYes);
+            if (mine != null) {
+                return mine;
+            }
+        }
         final List<String> options = ImmutableList.of(yesButtonText, noButtonText);
         final int reply = SOptionPane.showOptionDialog(message, title, SOptionPane.QUESTION_ICON, options, defaultYes ? 0 : 1);
         return reply == 0;
