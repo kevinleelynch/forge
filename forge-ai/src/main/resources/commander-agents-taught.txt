@@ -404,3 +404,19 @@ Wave of Vitriol
 Well of Lost Dreams
 Wolfcaller's Howl
 Zaxara, the Exemplary
+# Run 11 (2026-12-05): cast only cards with nothing to decide
+Angelic Accord
+Angrath's Marauders
+Borderland Behemoth
+Endless Ranks of the Dead
+Hardened Scales
+Loyal Drake
+Loyal Unicorn
+Malakir Bloodwitch
+Mindcrank
+Rite of the Raging Storm
+Serra Ascendant
+Shared Animosity
+Smuggler's Share
+Sunrise Sovereign
+Wild-Magic Sorcerer
