@@ -45,7 +45,9 @@ public class TokenAi extends SpellAbilityAi {
     @Override
     protected boolean checkPhaseRestrictions(final Player ai, final SpellAbility sa, final PhaseHandler ph) {
         // commander-agents ai-cards 3: the count needs the targets, chosen in checkApiLogic (Call the Coppercoats)
-        if (CommanderCardsAi.countsTargetedPlayersCreatures(sa) || CommanderCardsAi.countsSacrificed(sa)) {
+        if (CommanderCardsAi.countsTargetedPlayersCreatures(sa) || CommanderCardsAi.countsSacrificed(sa)
+                // ai-cards 13a: a creature about to die pays for a token (Knight of the Last Breath)
+                || CommanderCardsAi.sacrificesDoomed(ai, sa)) {
             return true;
         }
         final Card source = sa.getHostCard();

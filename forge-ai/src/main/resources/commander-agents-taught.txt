@@ -569,3 +569,13 @@ Winding Constrictor
 Wall of Limbs
 # Run 12 (2026-12-06): a lethal drain paid by a sacrifice (flagged Random)
 Starlit Sanctum
+# Final round 5 (2026-12-06), group 1: abilities Forge refused or never timed (ai-cards 13a)
+Alchemist's Refuge
+# Final round 5 (2026-12-06), group 1: abilities Forge refused or never timed (ai-cards 13a) (flagged Random)
+Cankerbloom
+Dimir Keyrune
+High Alert
+Knight of the Last Breath
+Loran of the Third Path
+Maze of Ith
+Teyo, Geometric Tactician

@@ -1517,10 +1517,24 @@ public final class CommanderCardsAi {
         final boolean castExiled = sa.getApi() == ApiType.Play && sa.getParamOrDefault("Valid", "").contains("ExiledWithSource")
                 && sa.getHostCard().getGame().getCardsIn(ZoneType.Exile).stream()
                         .filter(c -> sa.getHostCard().equals(c.getExiledWith())).mapToInt(Card::getCMC).sum() > sa.getHostCard().getCMC();
-        // batch 4: sacrificeItselfToRemove chose a target of at least its own mana value (Kami of Ancient Law)
-        final boolean removes = (sa.getApi() == ApiType.Destroy || sa.getApi() == ApiType.Pump && sa.isCurse())
-                && sa.getTargets() != null && sa.getTargets().getTargetCards().anyMatch(t -> t.getCMC() >= sa.getHostCard().getCMC()
-                && t.getController().isOpponentOf(sa.getActivatingPlayer()));
+        // batch 4: sacrificeItselfToRemove chose a target of at least its own mana value (Kami of Ancient Law); final
+        // round 5: also as a charm's chosen mode (Cankerbloom: destroy an artifact or an enchantment)
+        boolean removes = false;
+        final java.util.List<SpellAbility> steps = new java.util.ArrayList<>();
+        for (SpellAbility s = sa; s != null; s = s.getSubAbility()) {
+            steps.add(s);
+        }
+        if (sa.getChosenList() != null) {
+            steps.addAll(sa.getChosenList()); // a charm's modes are kept apart from its chain until it resolves
+        }
+        for (final SpellAbility step : steps) {
+            if (removes) {
+                break;
+            }
+            removes = (step.getApi() == ApiType.Destroy || step.getApi() == ApiType.Pump && step.isCurse())
+                    && step.getTargets() != null && step.getTargets().getTargetCards().anyMatch(t -> t.getCMC() >= sa.getHostCard().getCMC()
+                    && t.getController().isOpponentOf(sa.getActivatingPlayer()));
+        }
         return wheel || wipe || castExiled || removes;
     }
 
@@ -2022,6 +2036,116 @@ public final class CommanderCardsAi {
     }
 
     /**
+     * Final round 5: "becomes an N/N creature until end of turn" plus an effect that makes it unblockable (Dimir Keyrune):
+     * Forge's AI judged the animated copy's attack without the unblockable effect (a 2/2 into a Grizzly Bears) and never
+     * animated it. On its own turn before attackers, with the card untapped and not new, when its power is lethal to an
+     * opponent, it animates. Null otherwise, so Forge decides.
+     */
+    public static AiAbilityDecision unblockableLethal(final Player ai, final SpellAbility sa) {
+        final Card host = sa.getHostCard();
+        if (sa.getApi() != ApiType.Animate || !"Self".equals(sa.getParam("Defined")) || !sa.hasParam("Power")
+                || host == null || !host.isInZone(ZoneType.Battlefield) || host.isTapped() || host.isFirstTurnControlled()) {
+            return null;
+        }
+        final forge.game.phase.PhaseHandler ph = ai.getGame().getPhaseHandler();
+        if (!ph.isPlayerTurn(ai) || !ph.getPhase().isBefore(forge.game.phase.PhaseType.COMBAT_DECLARE_ATTACKERS)) {
+            return null;
+        }
+        boolean unblockable = false;
+        for (SpellAbility s = sa.getSubAbility(); s != null; s = s.getSubAbility()) {
+            for (final String name : s.getParamOrDefault("StaticAbilities", "").split(",")) {
+                final String text = host.getSVar(name.trim());
+                if (text.contains("Mode$ CantBlockBy") && text.contains("Card.IsRemembered")
+                        && !text.contains("ValidBlocker")) {
+                    unblockable = true;
+                }
+            }
+        }
+        if (!unblockable) {
+            return null;
+        }
+        final int power = forge.game.ability.AbilityUtils.calculateAmount(host, sa.getParam("Power"), sa);
+        for (final Player opp : ai.getOpponents()) {
+            if (power > 0 && opp.getLife() <= power && opp.canLoseLife() && !opp.cantLoseForZeroOrLessLife()) {
+                return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Final round 5: "you may cast spells this turn as though they had flash" (Alchemist's Refuge): Forge's AI never used
+     * it. At the end step before its own turn, when a spell in hand that is not already an instant or flash card could be
+     * cast with the mana left after the activation, it activates (that mana would go unused otherwise). A refusal at any
+     * other time; null for other effects.
+     */
+    public static AiAbilityDecision flashForHand(final Player ai, final SpellAbility sa) {
+        final Card host = sa.getHostCard();
+        // a planeswalker's ability (Teferi's +1) is used on its own turn only, so it stays Forge's (the scan)
+        if (sa.getApi() != ApiType.Effect || host == null || sa.isPwAbility()) {
+            return null;
+        }
+        boolean flash = false;
+        for (final String name : sa.getParamOrDefault("StaticAbilities", "").split(",")) {
+            final String text = host.getSVar(name.trim());
+            if (text.contains("Mode$ CastWithFlash") && text.contains("Caster$ You")) {
+                flash = true;
+            }
+        }
+        if (!flash) {
+            return null;
+        }
+        final forge.game.phase.PhaseHandler ph = ai.getGame().getPhaseHandler();
+        if (!ph.is(forge.game.phase.PhaseType.END_OF_TURN) || !ph.isPlayerNextTurn(ai)) {
+            return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+        }
+        int spare = forge.ai.ComputerUtilMana.getAvailableManaEstimate(ai, false)
+                - (sa.getPayCosts() == null ? 0 : sa.getPayCosts().getTotalMana().getCMC());
+        if (sa.getPayCosts() != null && sa.getPayCosts().hasTapCost() && !host.getManaAbilities().isEmpty()) {
+            spare--; // the tapped source makes no mana for the spell
+        }
+        for (final Card c : ai.getCardsIn(ZoneType.Hand)) {
+            if (!c.isLand() && !c.isInstant() && !c.hasKeyword(forge.game.keyword.Keyword.FLASH) && c.getCMC() <= spare) {
+                return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+            }
+        }
+        return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+    }
+
+    /** The library a shared draw leaves at least, so it never helps deck the AI (final round 5). */
+    static final int SHARED_DRAW_LIBRARY = 5;
+
+    /**
+     * Final round 5: "you and target opponent each draw a card" (Loran of the Third Path, Teyo, Geometric Tactician):
+     * Forge's AI never aimed a draw at an opponent. With three opponents, a card for itself and one for one of them is a
+     * card ahead of the other two, so it draws while its library keeps SHARED_DRAW_LIBRARY cards after, giving the card
+     * to the opponent with the least life (the least threat). A refusal when the library is short; null for other draws.
+     */
+    public static AiAbilityDecision sharedDraw(final Player ai, final SpellAbility sa) {
+        if (sa.getApi() != ApiType.Draw || !"TargetedAndYou".equals(sa.getParam("Defined")) || !sa.usesTargeting()
+                || ai.getOpponents().size() < 2) {
+            return null;
+        }
+        final int n = sa.hasParam("NumCards")
+                ? forge.game.ability.AbilityUtils.calculateAmount(sa.getHostCard(), sa.getParam("NumCards"), sa) : 1;
+        if (ai.getCardsIn(ZoneType.Library).size() - n < SHARED_DRAW_LIBRARY) {
+            return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+        }
+        Player give = null;
+        for (final Player opp : ai.getOpponents()) {
+            if (sa.canTarget(opp) && (give == null || opp.getLife() < give.getLife())) {
+                give = opp;
+            }
+        }
+        if (give == null) {
+            return null;
+        }
+        sa.resetTargets();
+        sa.getTargets().add(give);
+        return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+    }
+
+    /**
      * "Each player draws X cards" (Skyscribing): Forge's AI handed every opponent as many cards as it drew. Casts only to
      * deck an opponent: X one more than the smallest opponent's library, when it can pay that and its own library holds
      * more. Null for other draws.
@@ -2477,11 +2601,14 @@ public final class CommanderCardsAi {
         }
         // ai-cards 10b (final round 4): "sacrifice a creature: put a +1/+1 counter on this" (Bloodflow Connoisseur) gives
         // up only a creature about to die anyway, such as one an opponent's removal targets; anything else stays Forge's.
-        if (api == ApiType.PutCounter) {
+        // Final round 5: a fixed token too (Knight of the Last Breath: sacrifice another nontoken creature for a Spirit).
+        if (api == ApiType.PutCounter || fixedTokenForCreature(sa, sac)) {
             // final review M1 and M2: no plan left from an earlier decision, and only a cost of exactly one creature
             // (not Zopandrel's two, Jolene's Treasures or Copper-Leaf Angel's X lands)
             SACRIFICE.remove(sa.getRootAbility());
-            if (sa.isSpell() || !"Creature".equals(sac.getType()) || !"1".equals(sac.getAmount())) {
+            final boolean creatureCost = api == ApiType.Token ? sac.getType().startsWith("Creature")
+                    : "Creature".equals(sac.getType());
+            if (sa.isSpell() || !creatureCost || !"1".equals(sac.getAmount())) {
                 return null;
             }
             final java.util.List<forge.game.GameObject> doomed = forge.ai.ComputerUtil.predictThreatenedObjects(ai, null);
@@ -2551,6 +2678,35 @@ public final class CommanderCardsAi {
         }
         SACRIFICE.put(sa.getRootAbility(), chosen);
         return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+    }
+
+    /** A token ability with a fixed count paid by sacrificing one other creature (Knight of the Last Breath). */
+    private static boolean fixedTokenForCreature(final SpellAbility sa, final forge.game.cost.CostSacrifice sac) {
+        return sa.getApi() == ApiType.Token && sac != null && !sac.payCostFromSource()
+                && sac.getType().startsWith("Creature") && "1".equals(sac.getAmount())
+                && !sa.getHostCard().getSVar(sa.getParamOrDefault("TokenAmount", "")).startsWith("Sacrificed$");
+    }
+
+    /**
+     * Final round 5: whether a fixed token ability paid with another creature has a creature about to die to pay with,
+     * so its phase restrictions give way (Knight of the Last Breath in answer to removal); sacrificeFor then plans it.
+     */
+    public static boolean sacrificesDoomed(final Player ai, final SpellAbility sa) {
+        if (sa.isSpell() || sa.getPayCosts() == null || sa.getHostCard() == null) {
+            return false;
+        }
+        for (final forge.game.cost.CostPart part : sa.getPayCosts().getCostParts()) {
+            if (part instanceof forge.game.cost.CostSacrifice s && fixedTokenForCreature(sa, s)) {
+                final java.util.List<forge.game.GameObject> doomed = forge.ai.ComputerUtil.predictThreatenedObjects(ai, null);
+                for (final Card c : CardLists.getValidCards(ai.getCardsIn(ZoneType.Battlefield), s.getType().split(";"), ai,
+                        sa.getHostCard(), sa)) {
+                    if (c != sa.getHostCard() && doomed.contains(c)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     /** How much more an enters wipe may cost it than the opponents and still be cast (about a 2/2's worth). */

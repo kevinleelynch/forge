@@ -57,6 +57,11 @@ public class DrawAi extends SpellAbilityAi {
         if (each != null) {
             return each;
         }
+        // commander-agents ai-cards 13a: "you and target opponent each draw" (Loran of the Third Path, Teyo)
+        final AiAbilityDecision shared = CommanderCardsAi.sharedDraw(ai, sa);
+        if (shared != null) {
+            return shared;
+        }
         Card hostCard = sa.getHostCard();
         PhaseHandler ph = ai.getGame().getPhaseHandler();
         boolean aboutToBeMyTurn = ph.isPlayerNextTurn(ai) && ph.is(PhaseType.END_OF_TURN);

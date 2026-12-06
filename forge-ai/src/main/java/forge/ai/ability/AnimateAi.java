@@ -199,6 +199,11 @@ public class AnimateAi extends SpellAbilityAi {
                 return new AiAbilityDecision(100, AiPlayDecision.ResponseToStackResolve);
             }
         }
+        // commander-agents ai-cards 13a: an unblockable animation that is lethal (Dimir Keyrune)
+        final AiAbilityDecision lethal = CommanderCardsAi.unblockableLethal(aiPlayer, sa);
+        if (lethal != null) {
+            return lethal;
+        }
         if (isPointlessSelfAnimate(aiPlayer, sa)) {
             return new AiAbilityDecision(0, AiPlayDecision.DoesntImpactCombat);
         }

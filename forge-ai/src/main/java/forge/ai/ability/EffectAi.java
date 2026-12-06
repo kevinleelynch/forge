@@ -48,6 +48,11 @@ public class EffectAi extends SpellAbilityAi {
         if (yard != null) {
             return yard;
         }
+        // commander-agents ai-cards 13a: spells as though they had flash, for a spell in hand (Alchemist's Refuge)
+        final AiAbilityDecision flash = CommanderCardsAi.flashForHand(ai, sa);
+        if (flash != null) {
+            return flash;
+        }
         final Game game = ai.getGame();
         final PhaseHandler phase = game.getPhaseHandler();
         boolean randomReturn = MyRandom.getRandom().nextFloat() <= .6667;
