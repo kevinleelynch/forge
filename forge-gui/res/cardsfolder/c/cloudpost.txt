@@ -5,5 +5,4 @@ R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplacementRe
 SVar:ETBTapped:DB$ Tap | Defined$ Self | ETB$ True
 A:AB$ Mana | Cost$ T | Produced$ C | Amount$ X | SpellDescription$ Add {C} for each Locus on the battlefield.
 SVar:X:Count$Valid Locus
-AI:RemoveDeck:Random
 Oracle:Cloudpost enters tapped.\n{T}: Add {C} for each Locus on the battlefield.

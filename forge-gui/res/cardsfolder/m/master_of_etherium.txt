@@ -7,6 +7,5 @@ S:Mode$ Continuous | CharacteristicDefining$ True | SetPower$ X | SetToughness$ 
 SVar:X:Count$Valid Artifact.YouCtrl
 SVar:PlayMain1:TRUE
 SVar:BuffedBy:Artifact
-AI:RemoveDeck:Random
 SVar:NoZeroToughnessAI:True
 Oracle:Master of Etherium's power and toughness are each equal to the number of artifacts you control.\nOther artifact creatures you control get +1/+1.

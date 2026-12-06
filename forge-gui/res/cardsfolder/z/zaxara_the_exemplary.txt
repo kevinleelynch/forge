@@ -9,6 +9,5 @@ SVar:TrigToken:DB$ Token | TokenScript$ g_0_0_hydra | TokenOwner$ You | Remember
 SVar:DBPutCounter:DB$ PutCounter | Defined$ Remembered | CounterType$ P1P1 | CounterNum$ X | SubAbility$ DBCleanup
 SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True
 SVar:X:Count$xPaid
-AI:RemoveDeck:Random
 DeckHas:Ability$Token
 Oracle:Deathtouch\n{T}: Add two mana of any one color.\nWhenever you cast a spell with {X} in its mana cost, create a 0/0 green Hydra creature token, then put X +1/+1 counters on it.

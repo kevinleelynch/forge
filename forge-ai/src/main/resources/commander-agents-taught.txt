@@ -296,3 +296,111 @@ Ghostly Possession
 Peregrine Mask
 # Final round 4 (0.36.0), group 4: an attacker untapped after combat damage to block (ai-cards 10j)
 Reconnaissance
+# Run 11 (2026-12-05): Random flagged cards in two or more decks
+Artifact Mutation
+Arvad the Cursed
+Axebane Guardian
+Azami, Lady of Scrolls
+Azorius Keyrune
+Azorius Locket
+Bane of Progress
+Boros Cluestone
+Buried Alive
+Centaur Vinecrasher
+Cloudpost
+Crucible of Fire
+Cryptbreaker
+Cut a Deal
+Day of Destiny
+Deeproot Waters
+Demolition Field
+Desolate Lighthouse
+Distant Melody
+Door of Destinies
+Druid of Purification
+Eldrazi Temple
+Elven Ambush
+Elvish Promenade
+Emerald Medallion
+Enchantress's Presence
+Etched Oracle
+Etchings of the Chosen
+Farseek
+Feldon's Cane
+Field of Ruin
+Flamebraider
+Flourishing Defenses
+Forbidden Alchemy
+Fractured Powerstone
+Frantic Search
+Ghost Quarter
+Gravespawn Sovereign
+Haakon, Stromgald Scourge
+Haughty Djinn
+Haven of the Spirit Dragon
+Heroes' Podium
+Honor-Worn Shaku
+Ichor Wellspring
+Indulgent Aristocrat
+Inspiring Call
+Intangible Virtue
+Ion Storm
+Jalum Tome
+Jet Medallion
+Joraga Warcaller
+Kambal, Consul of Allocation
+Kindred Summons
+Lifecrafter's Bestiary
+Living Death
+Lotus Petal
+Master Transmuter
+Master of Etherium
+Mesa Enchantress
+Mimic Vat
+Mobilized District
+Mystic Forge
+Mystic Retrieval
+Necrogenesis
+Nicanzil, Current Conductor
+Nihil Spellbomb
+Open the Vaults
+Overgrowth
+Pearl Medallion
+Primal Beyond
+Radiant Destiny
+Rakdos Locket
+Relic of Progenitus
+Renewed Solidarity
+Retether
+River of Tears
+Ruby Medallion
+Satyr Enchanter
+Scavenger Grounds
+Scroll of Avacyn
+Search for Glory
+Second Harvest
+Secrets of the Dead
+Shatter the Sky
+Shrine of the Forsaken Gods
+Smokebraider
+Spark Reaper
+Sram, Senior Edificer
+Stinkdrinker Daredevil
+Stranglehold
+Sunscape Familiar
+Tectonic Edge
+Thunderfoot Baloth
+Tormod's Crypt
+Trail of Mystery
+Turntimber Sower
+Tyrant's Familiar
+Unwinding Clock
+Urza's Incubator
+Vega, the Watcher
+Verduran Enchantress
+Vona, Butcher of Magan
+Wall of Shards
+Wave of Vitriol
+Well of Lost Dreams
+Wolfcaller's Howl
+Zaxara, the Exemplary

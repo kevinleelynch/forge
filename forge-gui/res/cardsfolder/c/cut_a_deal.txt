@@ -5,5 +5,4 @@ A:SP$ Draw | Defined$ Opponent | RememberDrawn$ AllReplaced | SubAbility$ DBDraw
 SVar:DBDraw:DB$ Draw | NumCards$ X | SubAbility$ DBCleanup | StackDescription$ {p:You} draws a card for each opponent who drew a card this way.
 SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True
 SVar:X:PlayerCountOpponents$HasPropertyIsRememberedOrController
-AI:RemoveDeck:Random
 Oracle:Each opponent draws a card, then you draw a card for each opponent who drew a card this way.
