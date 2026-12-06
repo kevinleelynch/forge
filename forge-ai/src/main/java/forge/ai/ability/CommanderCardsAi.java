@@ -1760,9 +1760,11 @@ public final class CommanderCardsAi {
 
     /**
      * Run 12: a targeted life loss whose amount is what its cost sacrifices (Wall of Limbs: itself; Starlit Sanctum: a
-     * Cleric) reads 0 before paying, so Forge's AI never used it. The opponent with the least life that the best
-     * sacrifice's power (or toughness) kills, when it can be targeted; null otherwise, so nothing short of lethal is
-     * changed.
+     * Cleric) reads 0 before paying, so Forge's AI never used it. The opponent with the least life that a sacrifice
+     * kills, when it can be targeted and can lose the game; null otherwise, so nothing short of lethal is changed. The
+     * card to sacrifice is planned for the cost payment (plannedSacrifice): the least valuable one still lethal, among
+     * those the cost can take (run 12's final review: the payment otherwise took the cheapest card, not the one
+     * counted).
      */
     public static Player lethalBySacrifice(final Player ai, final SpellAbility sa, final String amountStr) {
         final Card host = sa.getHostCard();
@@ -1771,24 +1773,36 @@ public final class CommanderCardsAi {
         if (!power && !svar.startsWith("Sacrificed$CardToughness") || !sa.usesTargeting() || sa.getPayCosts() == null) {
             return null;
         }
-        int best = 0;
+        final CardCollection can = new CardCollection();
         for (final forge.game.cost.CostPart part : sa.getPayCosts().getCostParts()) {
-            if (!(part instanceof forge.game.cost.CostSacrifice sac)) {
-                continue;
+            if (part instanceof forge.game.cost.CostSacrifice sac) {
+                can.addAll(sac.payCostFromSource() ? new CardCollection(host)
+                        : CardLists.getValidCards(ai.getCardsIn(ZoneType.Battlefield), sac.getType().split(";"), ai, host, sa));
             }
-            final CardCollection can = sac.payCostFromSource() ? new CardCollection(host)
-                    : CardLists.getValidCards(ai.getCardsIn(ZoneType.Battlefield), sac.getType().split(";"), ai, host, sa);
-            for (final Card c : can) {
-                best = Math.max(best, power ? c.getNetPower() : c.getNetToughness());
-            }
+        }
+        final java.util.function.ToIntFunction<Card> size = c -> power ? c.getNetPower() : c.getNetToughness();
+        final CardCollection takeable = CardLists.filter(can, forge.game.card.CardPredicates.canBeSacrificedBy(sa, false));
+        int best = 0;
+        for (final Card c : takeable) {
+            best = Math.max(best, size.applyAsInt(c));
         }
         Player dies = null;
         for (final Player opp : ai.getOpponents()) {
-            if (best > 0 && opp.getLife() <= best && opp.canLoseLife() && sa.canTarget(opp)
-                    && (dies == null || opp.getLife() < dies.getLife())) {
+            if (best > 0 && opp.getLife() <= best && opp.canLoseLife() && !opp.cantLoseForZeroOrLessLife()
+                    && sa.canTarget(opp) && (dies == null || opp.getLife() < dies.getLife())) {
                 dies = opp;
             }
         }
+        if (dies == null) {
+            return null;
+        }
+        Card pay = null;
+        for (final Card c : takeable) {
+            if (size.applyAsInt(c) >= dies.getLife() && (pay == null || worth(c) < worth(pay))) {
+                pay = c;
+            }
+        }
+        SACRIFICE.put(sa.getRootAbility(), pay);
         return dies;
     }
 

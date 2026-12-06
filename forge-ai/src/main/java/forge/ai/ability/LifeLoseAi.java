@@ -66,9 +66,12 @@ public class LifeLoseAi extends SpellAbilityAi {
         final String amountStr = sa.getParam("LifeAmount");
         int amount = 0;
 
-        // commander-agents ai-cards 12c: a sacrifice that kills an opponent is worth paying
+        // commander-agents ai-cards 12c: a sacrifice that kills an opponent is worth paying; the other parts of the cost
+        // are still checked (run 12's final review)
         if (CommanderCardsAi.lethalBySacrifice(payer, sa, amountStr) != null) {
-            return true;
+            return ComputerUtilCost.checkLifeCost(payer, cost, source, 4, sa)
+                    && ComputerUtilCost.checkDiscardCost(payer, cost, source, sa)
+                    && ComputerUtilCost.checkRemoveCounterCost(cost, source, sa);
         }
 
         if (amountStr.equals("X") && sa.getSVar(amountStr).equals("Count$xPaid")) {

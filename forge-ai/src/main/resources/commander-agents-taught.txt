@@ -436,8 +436,6 @@ Ion Storm
 # Run 11 (2026-12-05): tutors, a count after resolving (flagged Random)
 Demonic Tutor
 Diabolic Tutor
-# Run 12 (2026-12-06): Random flagged cards in one deck
-Mystic Barrier
 # Run 12 (2026-12-06): Random flagged cards in one deck (flagged Random)
 Aether Spellbomb
 Arcane Melee
@@ -532,7 +530,6 @@ Akiri, Line-Slinger
 Alandra, Sky Dreamer
 Argothian Enchantress
 Challenger Troll
-Dan Lewis
 Demon of Wailing Agonies
 Doomed Artisan
 False Prophet
@@ -562,7 +559,6 @@ Secret Plans
 Soulless One
 Staff of the Sun Magus
 Stinkdrinker Bandit
-Tectonic Hellion
 Undead Warchief
 Vedalken Archmage
 Vexilus Praetor
