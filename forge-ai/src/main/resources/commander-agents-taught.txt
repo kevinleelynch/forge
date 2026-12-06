@@ -420,3 +420,9 @@ Shared Animosity
 Smuggler's Share
 Sunrise Sovereign
 Wild-Magic Sorcerer
+# Run 11 (2026-12-05): symmetric creatures weighed
+Deathbringer Regent
+Midnight Banshee
+Reiver Demon
+Soul Snuffers
+Thundercloud Shaman

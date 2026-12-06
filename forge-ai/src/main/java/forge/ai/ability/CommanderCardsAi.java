@@ -1719,9 +1719,16 @@ public final class CommanderCardsAi {
 
     /** What creatures with toughness at most dmg are worth for each side: {theirs, mine}. */
     static int[] killedBy(final Player ai, final Iterable<Card> creatures, final java.util.function.ToIntFunction<Card> dmg) {
+        return killedBy(ai, creatures, dmg, true);
+    }
+
+    /** As above; -1/-1 counters (run 11) kill an indestructible creature too, so they pass indestructibleSaves false. */
+    static int[] killedBy(final Player ai, final Iterable<Card> creatures, final java.util.function.ToIntFunction<Card> dmg,
+            final boolean indestructibleSaves) {
         final int[] out = new int[2];
         for (final Card c : creatures) {
-            if (!c.isCreature() || c.hasKeyword(forge.game.keyword.Keyword.INDESTRUCTIBLE) || c.getNetToughness() > dmg.applyAsInt(c)) {
+            if (!c.isCreature() || (indestructibleSaves && c.hasKeyword(forge.game.keyword.Keyword.INDESTRUCTIBLE))
+                    || c.getNetToughness() > dmg.applyAsInt(c)) {
                 continue;
             }
             if (c.getController().equals(ai)) {
@@ -1752,9 +1759,60 @@ public final class CommanderCardsAi {
     }
 
     /**
-     * A creature whose enters trigger deals fixed damage to each creature (Magma Giant: 2 to each creature and player):
+     * A trigger of the card itself entering the battlefield: "Card.Self", or (run 11) a narrowed self such as
+     * "Card.wasCastFromYourHandByYou+Self" (Deathbringer Regent, Reiver Demon).
+     */
+    static boolean selfEnters(final forge.game.trigger.Trigger t) {
+        final String valid = t.getParamOrDefault("ValidCard", "");
+        return t.getMode() == forge.game.trigger.TriggerType.ChangesZone && "Battlefield".equals(t.getParam("Destination"))
+                && ("Card.Self".equals(valid) || valid.endsWith("+Self"));
+    }
+
+    /**
+     * Run 11: false when the trigger's own condition fails on today's board (Deathbringer Regent wipes only with five
+     * other creatures out), so a wipe that will not happen is not weighed.
+     */
+    static boolean wouldTrigger(final forge.game.trigger.Trigger t, final forge.game.Game game) {
+        if (!t.hasParam("IsPresent")) {
+            return true;
+        }
+        // Trigger.requirementsCheck refuses outside a game's play stage and checks far more; this reads only the
+        // battlefield count the condition names, as CardTraitBase.meetsCommonRequirements does
+        final Card host = t.getHostCard();
+        final Player you = host.getController();
+        final String who = t.getParamOrDefault("PresentPlayer", "Any");
+        final CardCollection seen = new CardCollection();
+        for (final Card c : game.getCardsIn(ZoneType.Battlefield)) {
+            final boolean mine = c.getController().equals(you);
+            if ("Any".equals(who) || ("You".equals(who) && mine) || ("Opponent".equals(who) && c.getController().isOpponentOf(you))) {
+                seen.add(c);
+            }
+        }
+        final String compare = t.getParamOrDefault("PresentCompare", "GE1");
+        final int count = CardLists.getValidCards(seen, t.getParam("IsPresent"), you, host, t).size();
+        final int right = forge.game.ability.AbilityUtils.calculateAmount(host, compare.substring(2), t);
+        return forge.util.Expressions.compare(count, compare, right);
+    }
+
+    /**
+     * An amount in a trigger of a creature about to be cast. Run 11: a count of the cards it controls of a kind it is
+     * itself (Thundercloud Shaman: its Giants) counts it too, as it is on the battlefield when the trigger resolves.
+     */
+    static int enterAmount(final Card host, final SpellAbility s, final String param) {
+        final String value = s.getParamOrDefault(param, "1");
+        int n = forge.game.ability.AbilityUtils.calculateAmount(host, value, s);
+        final java.util.regex.Matcher m = java.util.regex.Pattern.compile("^Count\\$Valid (\\S+)$").matcher(host.getSVar(value));
+        if (m.find() && host.isValid(m.group(1), host.getController(), host, s)) {
+            n++;
+        }
+        return n;
+    }
+
+    /**
+     * A creature whose enters trigger deals damage to each creature (Magma Giant: 2 to each creature and player):
      * Forge's AI cast it whatever the damage killed. Holds when its own creatures that die are worth more than the
-     * opponents'. Null otherwise, to let Forge decide.
+     * opponents'. Run 11: also -1/-1 counters on each creature as it enters (Soul Snuffers) or at each of its upkeeps
+     * (Midnight Banshee), and damage counted from its board (Thundercloud Shaman). Null otherwise, to let Forge decide.
      */
     public static AiAbilityDecision enterDamageAll(final Player ai, final SpellAbility sa) {
         final Card host = sa.getHostCard();
@@ -1762,21 +1820,25 @@ public final class CommanderCardsAi {
             return null;
         }
         for (final forge.game.trigger.Trigger t : host.getTriggers()) {
-            if (t.getMode() != forge.game.trigger.TriggerType.ChangesZone || !"Battlefield".equals(t.getParam("Destination"))
-                    || !"Card.Self".equals(t.getParam("ValidCard")) || !t.hasParam("Execute")) {
+            final boolean upkeep = t.getMode() == forge.game.trigger.TriggerType.Phase && "Upkeep".equals(t.getParam("Phase"))
+                    && "You".equals(t.getParam("ValidPlayer"));
+            if (!(selfEnters(t) || upkeep) || !t.hasParam("Execute") || !wouldTrigger(t, ai.getGame())) {
                 continue;
             }
-            final String exec = host.getSVar(t.getParam("Execute"));
-            final java.util.regex.Matcher m = java.util.regex.Pattern.compile("NumDmg\\$ (\\d+)").matcher(exec);
-            if (!exec.startsWith("DB$ DamageAll") || !exec.contains("ValidCards$ Creature") || !m.find()) {
+            final SpellAbility s = t.ensureAbility();
+            if (s == null || !s.getParamOrDefault("ValidCards", "").startsWith("Creature")) {
                 continue;
             }
-            final int dmg = Integer.parseInt(m.group(1));
-            // only the creatures the damage hits (Cloudthresher: fliers)
-            final java.util.regex.Matcher valid = java.util.regex.Pattern.compile("ValidCards\\$ ([^ |]+)").matcher(exec);
-            final CardCollection hit = valid.find() ? CardLists.getValidCards(ai.getGame().getCardsIn(ZoneType.Battlefield),
-                    valid.group(1), ai, host, sa) : new CardCollection();
-            final int[] killed = killedBy(ai, hit, c -> dmg);
+            final boolean damage = !upkeep && s.getApi() == ApiType.DamageAll;
+            final boolean shrink = s.getApi() == ApiType.PutCounterAll && "M1M1".equals(s.getParam("CounterType"));
+            if (!damage && !shrink) {
+                continue;
+            }
+            final int n = enterAmount(host, s, damage ? "NumDmg" : "CounterNum");
+            // only the creatures it hits (Cloudthresher: fliers; Midnight Banshee: nonblack)
+            final CardCollection hit = CardLists.getValidCards(ai.getGame().getCardsIn(ZoneType.Battlefield),
+                    s.getParam("ValidCards"), ai, host, s);
+            final int[] killed = killedBy(ai, hit, c -> n, damage);
             return killed[1] > killed[0] ? new AiAbilityDecision(0, AiPlayDecision.BadEtbEffects) : null;
         }
         return null;
@@ -2390,8 +2452,8 @@ public final class CommanderCardsAi {
         int mine = 0;
         int theirs = 0;
         for (final forge.game.trigger.Trigger t : host.getTriggers()) {
-            if (t.getMode() != forge.game.trigger.TriggerType.ChangesZone || !"Battlefield".equals(t.getParam("Destination"))
-                    || !"Card.Self".equals(t.getParam("ValidCard"))) {
+            // run 11: a self narrowed to "cast from your hand" too, and only when the trigger's own condition holds
+            if (!selfEnters(t) || !wouldTrigger(t, ai.getGame())) {
                 continue;
             }
             for (SpellAbility s = t.ensureAbility(); s != null; s = s.getSubAbility()) {
