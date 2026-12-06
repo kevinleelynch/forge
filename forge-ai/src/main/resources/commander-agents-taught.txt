@@ -569,3 +569,7 @@ Vexilus Praetor
 Vishgraz, the Doomhive
 Waste Not
 Winding Constrictor
+# Run 12 (2026-12-06): a lethal drain paid by a sacrifice
+Wall of Limbs
+# Run 12 (2026-12-06): a lethal drain paid by a sacrifice (flagged Random)
+Starlit Sanctum

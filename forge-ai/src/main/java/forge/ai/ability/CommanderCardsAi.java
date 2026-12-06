@@ -1759,6 +1759,40 @@ public final class CommanderCardsAi {
     }
 
     /**
+     * Run 12: a targeted life loss whose amount is what its cost sacrifices (Wall of Limbs: itself; Starlit Sanctum: a
+     * Cleric) reads 0 before paying, so Forge's AI never used it. The opponent with the least life that the best
+     * sacrifice's power (or toughness) kills, when it can be targeted; null otherwise, so nothing short of lethal is
+     * changed.
+     */
+    public static Player lethalBySacrifice(final Player ai, final SpellAbility sa, final String amountStr) {
+        final Card host = sa.getHostCard();
+        final String svar = host == null || amountStr == null ? "" : host.getSVar(amountStr);
+        final boolean power = svar.startsWith("Sacrificed$CardPower");
+        if (!power && !svar.startsWith("Sacrificed$CardToughness") || !sa.usesTargeting() || sa.getPayCosts() == null) {
+            return null;
+        }
+        int best = 0;
+        for (final forge.game.cost.CostPart part : sa.getPayCosts().getCostParts()) {
+            if (!(part instanceof forge.game.cost.CostSacrifice sac)) {
+                continue;
+            }
+            final CardCollection can = sac.payCostFromSource() ? new CardCollection(host)
+                    : CardLists.getValidCards(ai.getCardsIn(ZoneType.Battlefield), sac.getType().split(";"), ai, host, sa);
+            for (final Card c : can) {
+                best = Math.max(best, power ? c.getNetPower() : c.getNetToughness());
+            }
+        }
+        Player dies = null;
+        for (final Player opp : ai.getOpponents()) {
+            if (best > 0 && opp.getLife() <= best && opp.canLoseLife() && sa.canTarget(opp)
+                    && (dies == null || opp.getLife() < dies.getLife())) {
+                dies = opp;
+            }
+        }
+        return dies;
+    }
+
+    /**
      * Run 11: the land drops worth weighing, without those clearly worse than another in hand. A second Urza land of a
      * kind it already controls loses to one of a kind it lacks (Urza's Mine, Power-Plant, Tower: the set makes seven);
      * a land whose every mana ability needs more lands than it will control after this drop (Temple of the False God

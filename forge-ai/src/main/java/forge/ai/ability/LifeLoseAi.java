@@ -66,6 +66,11 @@ public class LifeLoseAi extends SpellAbilityAi {
         final String amountStr = sa.getParam("LifeAmount");
         int amount = 0;
 
+        // commander-agents ai-cards 12c: a sacrifice that kills an opponent is worth paying
+        if (CommanderCardsAi.lethalBySacrifice(payer, sa, amountStr) != null) {
+            return true;
+        }
+
         if (amountStr.equals("X") && sa.getSVar(amountStr).equals("Count$xPaid")) {
             amount = ComputerUtilCost.setMaxXValue(sa, payer, sa.isTrigger());
         } else {
@@ -107,6 +112,14 @@ public class LifeLoseAi extends SpellAbilityAi {
         }
 
         if (amount <= 0) {
+            // commander-agents ai-cards 12c: an amount read from what the cost sacrifices is 0 before paying; drain an
+            // opponent it would kill (Wall of Limbs, Starlit Sanctum)
+            final Player dies = CommanderCardsAi.lethalBySacrifice(ai, sa, amountStr);
+            if (dies != null) {
+                sa.resetTargets();
+                sa.getTargets().add(dies);
+                return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+            }
             return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
         }
 
