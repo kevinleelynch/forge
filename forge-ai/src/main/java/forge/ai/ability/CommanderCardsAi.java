@@ -2044,7 +2044,9 @@ public final class CommanderCardsAi {
     public static AiAbilityDecision unblockableLethal(final Player ai, final SpellAbility sa) {
         final Card host = sa.getHostCard();
         if (sa.getApi() != ApiType.Animate || !"Self".equals(sa.getParam("Defined")) || !sa.hasParam("Power")
-                || host == null || !host.isInZone(ZoneType.Battlefield) || host.isTapped() || host.isFirstTurnControlled()) {
+                || host == null || !host.isInZone(ZoneType.Battlefield) || host.isTapped() || host.isFirstTurnControlled()
+                // final review I1: once is enough (it stays a creature for the turn)
+                || host.isCreature() || AnimateAi.isAnimatedThisTurn(ai, host)) {
             return null;
         }
         final forge.game.phase.PhaseHandler ph = ai.getGame().getPhaseHandler();
@@ -2064,9 +2066,16 @@ public final class CommanderCardsAi {
         if (!unblockable) {
             return null;
         }
-        final int power = forge.game.ability.AbilityUtils.calculateAmount(host, sa.getParam("Power"), sa);
+        // final review M5: the animated copy as it would be (statics included), alive and able to attack the opponent
+        final Card copy = AnimateAi.becomeAnimated(host, sa);
+        if (copy.getNetToughness() <= 0) {
+            return null;
+        }
+        final int power = copy.getNetPower();
         for (final Player opp : ai.getOpponents()) {
-            if (power > 0 && opp.getLife() <= power && opp.canLoseLife() && !opp.cantLoseForZeroOrLessLife()) {
+            if (power > 0 && opp.getLife() <= power && opp.canLoseLife() && !opp.cantLoseForZeroOrLessLife()
+                    && forge.game.combat.CombatUtil.canAttack(copy, opp)) {
+                forge.ai.AiCardMemory.rememberCard(ai, host, forge.ai.AiCardMemory.MemorySet.ANIMATED_THIS_TURN);
                 return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
             }
         }
@@ -2085,14 +2094,16 @@ public final class CommanderCardsAi {
         if (sa.getApi() != ApiType.Effect || host == null || sa.isPwAbility()) {
             return null;
         }
-        boolean flash = false;
+        String valid = null;
         for (final String name : sa.getParamOrDefault("StaticAbilities", "").split(",")) {
             final String text = host.getSVar(name.trim());
             if (text.contains("Mode$ CastWithFlash") && text.contains("Caster$ You")) {
-                flash = true;
+                // final review M4: only the cards the static covers (Winding Canyons: creatures)
+                final java.util.regex.Matcher m = java.util.regex.Pattern.compile("ValidCard\\$ ([^ |]+)").matcher(text);
+                valid = m.find() ? m.group(1) : "Card";
             }
         }
-        if (!flash) {
+        if (valid == null) {
             return null;
         }
         final forge.game.phase.PhaseHandler ph = ai.getGame().getPhaseHandler();
@@ -2105,7 +2116,10 @@ public final class CommanderCardsAi {
             spare--; // the tapped source makes no mana for the spell
         }
         for (final Card c : ai.getCardsIn(ZoneType.Hand)) {
-            if (!c.isLand() && !c.isInstant() && !c.hasKeyword(forge.game.keyword.Keyword.FLASH) && c.getCMC() <= spare) {
+            if (!c.isLand() && !c.isInstant() && !c.hasKeyword(forge.game.keyword.Keyword.FLASH) && c.getCMC() <= spare
+                    && c.isValid(valid, ai, host, sa) && c.getFirstSpellAbility() != null
+                    // its colors too, from what it has now (the activation's own colors are not set aside)
+                    && forge.ai.ComputerUtilMana.canPayManaCost(c.getFirstSpellAbility(), ai, 0, false)) {
                 return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
             }
         }
@@ -2128,8 +2142,18 @@ public final class CommanderCardsAi {
         }
         final int n = sa.hasParam("NumCards")
                 ? forge.game.ability.AbilityUtils.calculateAmount(sa.getHostCard(), sa.getParam("NumCards"), sa) : 1;
+        // final review M2: an opponent the draw decks is Forge's own play (killsOpponent); leave it to Forge
+        for (final Player opp : ai.getOpponents()) {
+            if (sa.canTarget(opp) && opp.getCardsIn(ZoneType.Library).size() < n && opp.canLoseLife()) {
+                return null;
+            }
+        }
         if (ai.getCardsIn(ZoneType.Library).size() - n < SHARED_DRAW_LIBRARY) {
             return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+        }
+        // final review M3: a creature that taps to draw (Loran) keeps itself back as a blocker until the end step
+        if (forge.ai.ComputerUtil.waitForBlocking(sa)) {
+            return new AiAbilityDecision(0, AiPlayDecision.WaitForCombat);
         }
         Player give = null;
         for (final Player opp : ai.getOpponents()) {
@@ -2611,7 +2635,7 @@ public final class CommanderCardsAi {
             if (sa.isSpell() || !creatureCost || !"1".equals(sac.getAmount())) {
                 return null;
             }
-            final java.util.List<forge.game.GameObject> doomed = forge.ai.ComputerUtil.predictThreatenedObjects(ai, null);
+            final java.util.List<forge.game.GameObject> doomed = doomedForGood(ai);
             Card fodder = null;
             for (final Card c : CardLists.getValidCards(ai.getCardsIn(ZoneType.Battlefield), sac.getType().split(";"), ai, host, sa)) {
                 if (c != host && doomed.contains(c) && (fodder == null || worth(c) < worth(fodder))) {
@@ -2680,6 +2704,37 @@ public final class CommanderCardsAi {
         return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
     }
 
+    /**
+     * What the stack threatens for good, for the sacrifice outlets of rule 10b (final round 5's review I2 and M6): nothing
+     * while anything on the stack only borrows a creature (a steal until end of turn, an exile that returns it) or hits
+     * every creature (a wipe, which would take the token too), so a creature that would come back, or a token that
+     * would die with the rest, is never paid for. Otherwise Forge's prediction.
+     */
+    static java.util.List<forge.game.GameObject> doomedForGood(final Player ai) {
+        for (final forge.game.spellability.SpellAbilityStackInstance si : ai.getGame().getStack()) {
+            SpellAbility top = si.getSpellAbility();
+            if (top.isWrapper()) {
+                top = ((forge.game.trigger.WrappedAbility) top).getWrappedAbility();
+            }
+            boolean exiles = false;
+            boolean returns = false;
+            for (SpellAbility s = top; s != null; s = s.getSubAbility()) {
+                final ApiType api = s.getApi();
+                if (api == ApiType.GainControl && s.hasParam("LoseControl")
+                        || api == ApiType.DestroyAll || api == ApiType.DamageAll || api == ApiType.SacrificeAll
+                        || api == ApiType.ChangeZoneAll || api == ApiType.PutCounterAll) {
+                    return new java.util.ArrayList<>();
+                }
+                exiles |= api == ApiType.ChangeZone && "Exile".equals(s.getParam("Destination"));
+                returns |= api == ApiType.DelayedTrigger || "Battlefield".equals(s.getParam("Destination"));
+            }
+            if (exiles && returns) {
+                return new java.util.ArrayList<>();
+            }
+        }
+        return forge.ai.ComputerUtil.predictThreatenedObjects(ai, null);
+    }
+
     /** A token ability with a fixed count paid by sacrificing one other creature (Knight of the Last Breath). */
     private static boolean fixedTokenForCreature(final SpellAbility sa, final forge.game.cost.CostSacrifice sac) {
         return sa.getApi() == ApiType.Token && sac != null && !sac.payCostFromSource()
@@ -2697,7 +2752,7 @@ public final class CommanderCardsAi {
         }
         for (final forge.game.cost.CostPart part : sa.getPayCosts().getCostParts()) {
             if (part instanceof forge.game.cost.CostSacrifice s && fixedTokenForCreature(sa, s)) {
-                final java.util.List<forge.game.GameObject> doomed = forge.ai.ComputerUtil.predictThreatenedObjects(ai, null);
+                final java.util.List<forge.game.GameObject> doomed = doomedForGood(ai);
                 for (final Card c : CardLists.getValidCards(ai.getCardsIn(ZoneType.Battlefield), s.getType().split(";"), ai,
                         sa.getHostCard(), sa)) {
                     if (c != sa.getHostCard() && doomed.contains(c)) {
