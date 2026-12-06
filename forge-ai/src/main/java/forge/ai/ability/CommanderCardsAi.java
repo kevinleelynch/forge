@@ -1796,9 +1796,14 @@ public final class CommanderCardsAi {
         return null;
     }
 
-    /** Whether a land's mana ability meets its own IsPresent condition once that land is played (Temple: five lands). */
+    /**
+     * Whether a land's mana ability meets its own IsPresent condition once that land is played (Temple: five lands). It
+     * reads only a count of its controller's battlefield; a condition naming more (PresentPlayer, PresentZone,
+     * PresentDefined, IsPresent2) counts as met, so such a land is left to Forge's own choice (run 11's final review).
+     */
     private static boolean tapsAfterDrop(final Player ai, final Card land, final SpellAbility mana) {
-        if (!mana.hasParam("IsPresent")) {
+        if (!mana.hasParam("IsPresent") || mana.hasParam("PresentPlayer") || mana.hasParam("PresentZone")
+                || mana.hasParam("PresentDefined") || mana.hasParam("IsPresent2")) {
             return true;
         }
         final String valid = mana.getParam("IsPresent");
@@ -1813,20 +1818,26 @@ public final class CommanderCardsAi {
 
     /**
      * A trigger of the card itself entering the battlefield: "Card.Self", or (run 11) a narrowed self such as
-     * "Card.wasCastFromYourHandByYou+Self" (Deathbringer Regent, Reiver Demon).
+     * "Card.wasCastFromYourHandByYou+Self" (Deathbringer Regent, Reiver Demon). A "cast from your hand" self is false
+     * when the card is cast from elsewhere (a commander from the command zone): the trigger will not fire.
      */
     static boolean selfEnters(final forge.game.trigger.Trigger t) {
         final String valid = t.getParamOrDefault("ValidCard", "");
+        if (valid.contains("wasCastFromYourHand") && !t.getHostCard().isInZone(ZoneType.Hand)) {
+            return false;
+        }
         return t.getMode() == forge.game.trigger.TriggerType.ChangesZone && "Battlefield".equals(t.getParam("Destination"))
                 && ("Card.Self".equals(valid) || valid.endsWith("+Self"));
     }
 
     /**
      * Run 11: false when the trigger's own condition fails on today's board (Deathbringer Regent wipes only with five
-     * other creatures out), so a wipe that will not happen is not weighed.
+     * other creatures out), so a wipe that will not happen is not weighed. It reads only a battlefield count, the card
+     * itself included when it matches (it is on the battlefield when its enter condition is checked); a condition naming
+     * more (PresentZone, PresentDefined, IsPresent2) counts as met, so the wipe is weighed as before run 11.
      */
     static boolean wouldTrigger(final forge.game.trigger.Trigger t, final forge.game.Game game) {
-        if (!t.hasParam("IsPresent")) {
+        if (!t.hasParam("IsPresent") || t.hasParam("PresentZone") || t.hasParam("PresentDefined") || t.hasParam("IsPresent2")) {
             return true;
         }
         // Trigger.requirementsCheck refuses outside a game's play stage and checks far more; this reads only the
@@ -1842,7 +1853,10 @@ public final class CommanderCardsAi {
             }
         }
         final String compare = t.getParamOrDefault("PresentCompare", "GE1");
-        final int count = CardLists.getValidCards(seen, t.getParam("IsPresent"), you, host, t).size();
+        int count = CardLists.getValidCards(seen, t.getParam("IsPresent"), you, host, t).size();
+        if (!host.isInZone(ZoneType.Battlefield) && !"Opponent".equals(who) && host.isValid(t.getParam("IsPresent"), you, host, t)) {
+            count++;
+        }
         final int right = forge.game.ability.AbilityUtils.calculateAmount(host, compare.substring(2), t);
         return forge.util.Expressions.compare(count, compare, right);
     }
@@ -1865,13 +1879,17 @@ public final class CommanderCardsAi {
      * A creature whose enters trigger deals damage to each creature (Magma Giant: 2 to each creature and player):
      * Forge's AI cast it whatever the damage killed. Holds when its own creatures that die are worth more than the
      * opponents'. Run 11: also -1/-1 counters on each creature as it enters (Soul Snuffers) or at each of its upkeeps
-     * (Midnight Banshee), and damage counted from its board (Thundercloud Shaman). Null otherwise, to let Forge decide.
+     * (Midnight Banshee), and damage counted from its board (Thundercloud Shaman). Every such trigger of the card is
+     * weighed, the card itself among the creatures hit; an upkeep trigger is weighed for one upkeep. Null otherwise, to
+     * let Forge decide.
      */
     public static AiAbilityDecision enterDamageAll(final Player ai, final SpellAbility sa) {
         final Card host = sa.getHostCard();
         if (!sa.isSpell() || !host.isCreature()) {
             return null;
         }
+        boolean found = false;
+        final int[] total = new int[2];
         for (final forge.game.trigger.Trigger t : host.getTriggers()) {
             final boolean upkeep = t.getMode() == forge.game.trigger.TriggerType.Phase && "Upkeep".equals(t.getParam("Phase"))
                     && "You".equals(t.getParam("ValidPlayer"));
@@ -1891,10 +1909,16 @@ public final class CommanderCardsAi {
             // only the creatures it hits (Cloudthresher: fliers; Midnight Banshee: nonblack)
             final CardCollection hit = CardLists.getValidCards(ai.getGame().getCardsIn(ZoneType.Battlefield),
                     s.getParam("ValidCards"), ai, host, s);
+            // the card itself, on the battlefield by then (run 11's final review)
+            if (!hit.contains(host) && host.isValid(s.getParam("ValidCards"), ai, host, s)) {
+                hit.add(host);
+            }
             final int[] killed = killedBy(ai, hit, c -> n, damage);
-            return killed[1] > killed[0] ? new AiAbilityDecision(0, AiPlayDecision.BadEtbEffects) : null;
+            total[0] += killed[0];
+            total[1] += killed[1];
+            found = true;
         }
-        return null;
+        return found && total[1] > total[0] ? new AiAbilityDecision(0, AiPlayDecision.BadEtbEffects) : null;
     }
 
     /**

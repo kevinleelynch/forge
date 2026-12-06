@@ -71,7 +71,8 @@ public class FlatMonteCarloVintageMetaTest extends AITest {
         final Player p = deal(BESEECH_STORM);
         for (final String name : new String[] { "Gitaxian Probe", "Vampiric Tutor", "Mishra's Bauble", "Urza's Bauble",
                 "Demonic Consultation", "Merchant Scroll", "Prismatic Ending", "Mindbreak Trap", "Manifold Key",
-                "Lion's Eye Diamond", "Doomsday", "Goblin Welder", "Commandeer", "Flash", "Nethergoyf" }) {
+                "Lion's Eye Diamond", "Doomsday", "Commandeer", "Flash", "Nethergoyf" }) {
+            // commander-agents: Goblin Welder is taught (commander-agents-taught.txt) and lost its mark
             AssertJUnit.assertTrue(name, ComputerUtilCard.isCardRemAIDeck(addCardToZone(name, p, ZoneType.Hand)));
         }
         for (final String name : new String[] { "Gitaxian Probe", "Vampiric Tutor", "Mishra's Bauble", "Urza's Bauble",

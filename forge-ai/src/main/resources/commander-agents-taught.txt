@@ -296,7 +296,7 @@ Ghostly Possession
 Peregrine Mask
 # Final round 4 (0.36.0), group 4: an attacker untapped after combat damage to block (ai-cards 10j)
 Reconnaissance
-# Run 11 (2026-12-05): Random flagged cards in two or more decks
+# Run 11 (2026-12-05): Random flagged cards in two or more decks (flagged Random)
 Artifact Mutation
 Arvad the Cursed
 Axebane Guardian
@@ -344,7 +344,6 @@ Ichor Wellspring
 Indulgent Aristocrat
 Inspiring Call
 Intangible Virtue
-Ion Storm
 Jalum Tome
 Jet Medallion
 Joraga Warcaller
@@ -404,7 +403,7 @@ Wave of Vitriol
 Well of Lost Dreams
 Wolfcaller's Howl
 Zaxara, the Exemplary
-# Run 11 (2026-12-05): cast only cards with nothing to decide
+# Run 11 (2026-12-05): cast only cards with nothing to decide (flagged Random)
 Angelic Accord
 Angrath's Marauders
 Borderland Behemoth
@@ -420,15 +419,20 @@ Shared Animosity
 Smuggler's Share
 Sunrise Sovereign
 Wild-Magic Sorcerer
-# Run 11 (2026-12-05): symmetric creatures weighed
+# Run 11 (2026-12-05): symmetric creatures weighed (flagged Random)
 Deathbringer Regent
 Midnight Banshee
 Reiver Demon
 Soul Snuffers
 Thundercloud Shaman
-# Run 11 (2026-12-05): land drops
+# Run 11 (2026-12-05): land drops (flagged Random)
 Temple of the False God
 Urza's Mine
 Urza's Power Plant
 Urza's Tower
 Yavimaya, Cradle of Growth
+# Run 11 (2026-12-05): flagged All and Random
+Ion Storm
+# Run 11 (2026-12-05): tutors, a count after resolving (flagged Random)
+Demonic Tutor
+Diabolic Tutor

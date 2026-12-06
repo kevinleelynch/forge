@@ -157,13 +157,13 @@ public class FlatMonteCarloStandardMetaTest extends AITest {
      * (the Momo decks), so it is only ever played through Flat MC's own discovery, never by the heuristics; Demolition
      * Field, Flamebraider, Doorkeeper Thrull, Lunar Convocation and Omniscience are {@code AI:RemoveDeck:Random}, which
      * only drops them from AI built decks. Omniscience stays a piece of the free cast combo, so it is always on offer.
+     * commander-agents: Springleaf Drum, Demolition Field and Flamebraider are taught (commander-agents-taught.txt) and
+     * lost their marks, so they are left out here.
      */
     @Test
     public void theRemoveDeckCardsOfTheMetaAreStillMarked() {
         final Player p = deal(KONA_OMNISCIENCE);
-        AssertJUnit.assertTrue(ComputerUtilCard.isCardRemAIDeck(addCardToZone("Springleaf Drum", p, ZoneType.Hand)));
-        for (final String name : new String[] { "Demolition Field", "Flamebraider", "Doorkeeper Thrull",
-                "Lunar Convocation", "Omniscience" }) {
+        for (final String name : new String[] { "Doorkeeper Thrull", "Lunar Convocation", "Omniscience" }) {
             AssertJUnit.assertTrue(name, ComputerUtilCard.isCardRemRandomDeck(addCardToZone(name, p, ZoneType.Hand)));
         }
         final ComboPlan combos = plan(p);
