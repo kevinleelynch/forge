@@ -527,3 +527,45 @@ Unbreathing Horde
 Unholy Grotto
 Voice of the Woods
 Widespread Panic
+# Run 12 (2026-12-06): cast only cards with nothing to decide (flagged Random)
+Akiri, Line-Slinger
+Alandra, Sky Dreamer
+Argothian Enchantress
+Challenger Troll
+Dan Lewis
+Demon of Wailing Agonies
+Doomed Artisan
+False Prophet
+Fiendish Duo
+Fluctuator
+Graf Mole
+Grave Peril
+Grismold, the Dreadsower
+Ground Seal
+Hama Pashar, Ruin Seeker
+Hero of Precinct One
+Hushbringer
+Hushwing Gryff
+Impulsive Maneuvers
+Kadena, Slinking Sorcerer
+Krark's Thumb
+Metropolis Reformer
+Mycosynth Fiend
+Nev, the Practical Dean
+Nexos
+Oyobi, Who Split the Heavens
+Plague Drone
+Raksha Golden Cub
+Sapphire Medallion
+Scion of Oona
+Secret Plans
+Soulless One
+Staff of the Sun Magus
+Stinkdrinker Bandit
+Tectonic Hellion
+Undead Warchief
+Vedalken Archmage
+Vexilus Praetor
+Vishgraz, the Doomhive
+Waste Not
+Winding Constrictor
