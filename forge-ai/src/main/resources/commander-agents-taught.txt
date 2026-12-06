@@ -436,3 +436,94 @@ Ion Storm
 # Run 11 (2026-12-05): tutors, a count after resolving (flagged Random)
 Demonic Tutor
 Diabolic Tutor
+# Run 12 (2026-12-06): Random flagged cards in one deck
+Mystic Barrier
+# Run 12 (2026-12-06): Random flagged cards in one deck (flagged Random)
+Aether Spellbomb
+Arcane Melee
+Archipelagore
+Atarka Monument
+Ayara, First of Locthwain
+Azorius Herald
+Blessing of Leeches
+Blowfly Infestation
+Boggart Shenanigans
+Boros Locket
+Broodstar
+Captivating Vampire
+Cephalid Coliseum
+Chance Encounter
+Circuitous Route
+Conspicuous Snoop
+Coretapper
+Corrupted Crossroads
+Court Hussar
+Dack Fayden
+Death Kiss
+Deepfire Elemental
+Deploy the Gatewatch
+Dictate of the Twin Gods
+Dimir Locket
+Enlightened Tutor
+Fabricate
+Fiend of the Shadows
+Fist of Suns
+Flawless Forgery
+From the Ashes
+Gamble
+Gelid Shackles
+Ghirapur Aether Grid
+Glorious Protector
+Huatli, the Sun's Heart
+Inferno Project
+Izzet Cluestone
+Izzet Locket
+Jack-o'-Lantern
+Jagged-Scar Archers
+Jared Carthalion
+Living Lore
+Living Twister
+Mace of the Valiant
+Magus of the Abyss
+Mayael the Anima
+Meloku the Clouded Mirror
+Midnight Arsonist
+Mightstone
+Moonsilver Key
+Morophon, the Boundless
+Muse Vortex
+Mystical Tutor
+Myth Unbound
+Naya Soulbeast
+Obelisk of Urd
+Obsidian Obelisk
+Orzhov Cluestone
+Orzhov Locket
+Patagia Viper
+Perilous Research
+Phyrexian Altar
+Plaxmanta
+Plea for Power
+Prosperity
+Prowess of the Fair
+Rhys the Exiled
+Ring of Thune
+Rooftop Storm
+Rukarumel, Biologist
+Runic Repetition
+Rush of Knowledge
+Sanctify
+Scourglass
+Seal of the Guildpact
+Simic Keyrune
+Smothering Abomination
+Soulreaper of Mogis
+Sterling Grove
+Test of Endurance
+The Wanderer
+Tormod's Cryptkeeper
+Tyranid Invasion
+Unbreathing Horde
+Unholy Grotto
+Voice of the Woods
+Widespread Panic

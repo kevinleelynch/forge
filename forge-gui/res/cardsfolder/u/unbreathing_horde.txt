@@ -8,5 +8,4 @@ SVar:DBRemoveCounters:DB$ RemoveCounter | Defined$ Self | CounterType$ P1P1 | Co
 SVar:X:Count$Valid Zombie.YouCtrl/Plus.Y
 SVar:Y:Count$ValidGraveyard Zombie.YouCtrl
 SVar:NeedsToPlayVar:X GE1
-AI:RemoveDeck:Random
 Oracle:Unbreathing Horde enters with a +1/+1 counter on it for each other Zombie you control and each Zombie card in your graveyard.\nIf Unbreathing Horde would be dealt damage, prevent that damage and remove a +1/+1 counter from it.
