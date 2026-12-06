@@ -2126,6 +2126,137 @@ public final class CommanderCardsAi {
         return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
     }
 
+    /**
+     * Final round 5, group 3: "discard your hand" (One with Nothing), "discard your hand, then draw two" (Dangerous
+     * Wager): Forge's AI cast them over a hand of good cards. Casts only when the cards it loses, not counting madness
+     * cards that come back, are no more than the cards it draws. Null for other discards.
+     */
+    public static AiAbilityDecision discardOwnHand(final Player ai, final SpellAbility sa) {
+        final Card host = sa.getHostCard();
+        if (sa.getApi() != ApiType.Discard || !"Hand".equals(sa.getParam("Mode")) || !sa.isSpell() || host == null
+                || sa.hasParam("Defined") && !"You".equals(sa.getParam("Defined")) || sa.usesTargeting()) {
+            return null;
+        }
+        int draws = 0;
+        for (SpellAbility s = sa.getSubAbility(); s != null; s = s.getSubAbility()) {
+            // a plain number of cards only: "draw that many" (Tolarian Winds, Change of Fortune) reads 0 before the discard
+            // and stays Forge's (the scan)
+            if (s.getApi() == ApiType.Draw && (!s.hasParam("Defined") || "You".equals(s.getParam("Defined")))
+                    && s.getParamOrDefault("NumCards", "1").matches("\\d+")) {
+                draws += Integer.parseInt(s.getParamOrDefault("NumCards", "1"));
+            } else {
+                return null; // anything else it does is not weighed here
+            }
+        }
+        int lost = 0;
+        for (final Card c : ai.getCardsIn(ZoneType.Hand)) {
+            if (!c.equals(host) && !c.hasKeyword(forge.game.keyword.Keyword.MADNESS)) {
+                lost++;
+            }
+        }
+        return lost <= draws ? new AiAbilityDecision(100, AiPlayDecision.WillPlay)
+                : new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+    }
+
+    /**
+     * Final round 5, group 3: permanents that hit every player alike, weighed. Manabarbs (each land tapped for mana deals
+     * 1 damage to its player): cast when its own margin, life less lands, is above the weakest opponent's. Ensnaring
+     * Bridge (creatures with power above its controller's hand size cannot attack): cast when the opponents' creatures
+     * it stops have more power than its own. Null for other permanents.
+     */
+    public static AiAbilityDecision symmetricPermanent(final Player ai, final SpellAbility sa) {
+        final Card host = sa.getHostCard();
+        if (host == null || !sa.isSpell() || !host.isPermanent()) {
+            return null;
+        }
+        for (final forge.game.trigger.Trigger t : host.getTriggers()) {
+            if (t.getMode() == forge.game.trigger.TriggerType.TapsForMana && "Land".equals(t.getParam("ValidCard"))
+                    && host.getSVar(t.getParamOrDefault("Execute", "")).contains("Defined$ TriggeredActivator")
+                    && host.getSVar(t.getParamOrDefault("Execute", "")).startsWith("DB$ DealDamage")) {
+                final java.util.function.ToIntFunction<Player> margin = p -> p.getLife() - p.getLandsInPlay().size();
+                int weakest = Integer.MAX_VALUE;
+                for (final Player opp : ai.getOpponents()) {
+                    weakest = Math.min(weakest, margin.applyAsInt(opp));
+                }
+                return margin.applyAsInt(ai) > weakest ? new AiAbilityDecision(100, AiPlayDecision.WillPlay)
+                        : new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+            }
+        }
+        for (final forge.game.staticability.StaticAbility st : host.getStaticAbilities()) {
+            // Everlasting Torment: players cannot gain life; held when its own life gain engine is the bigger one, else
+            // Forge's (in its Blight deck its point is the wither)
+            if ("CantGainLife".equals(st.getParam("Mode")) && "Player".equals(st.getParam("ValidPlayer"))) {
+                int mine = 0;
+                int theirs = 0;
+                for (final Card c : ai.getGame().getCardsIn(ZoneType.Battlefield)) {
+                    if (gainsLife(c)) {
+                        if (c.getController().equals(ai)) {
+                            mine++;
+                        } else if (c.getController().isOpponentOf(ai)) {
+                            theirs++;
+                        }
+                    }
+                }
+                return mine > theirs ? new AiAbilityDecision(0, AiPlayDecision.CantPlayAi) : null;
+            }
+            if ("CantAttack".equals(st.getParam("Mode")) && "Creature.powerGTX".equals(st.getParam("ValidCard"))
+                    && host.getSVar("X").startsWith("Count$ValidHand Card.YouOwn")) {
+                final int hand = ai.getCardsIn(ZoneType.Hand).size() - (host.isInZone(ZoneType.Hand) ? 1 : 0);
+                int mine = 0;
+                int theirs = 0;
+                for (final Card c : ai.getGame().getCardsIn(ZoneType.Battlefield)) {
+                    if (c.isCreature() && c.getNetPower() > hand) {
+                        if (c.getController().equals(ai)) {
+                            mine += c.getNetPower();
+                        } else if (c.getController().isOpponentOf(ai)) {
+                            theirs += c.getNetPower();
+                        }
+                    }
+                }
+                return theirs > mine ? new AiAbilityDecision(100, AiPlayDecision.WillPlay)
+                        : new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Final round 5, group 3: whether a creature's own enter trigger gives an opponent tokens (Hunted Horror: target
+     * opponent creates two 3/3 Centaurs), so blinking it (Soulherder) helps the opponents. False for other cards.
+     */
+    public static boolean entryHelpsOpponents(final Card c) {
+        for (final forge.game.trigger.Trigger t : c.getTriggers()) {
+            if (!selfEnters(t) || !t.hasParam("Execute")) {
+                continue;
+            }
+            final String exec = c.getSVar(t.getParam("Execute"));
+            if (exec.startsWith("DB$ Token") && (exec.contains("TokenOwner$ Opponent")
+                    || exec.contains("TokenOwner$ Targeted") && exec.contains("ValidTgts$ Opponent"))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** A permanent that gains life or grows from it: lifelink, a life gain ability or trigger (Soul Warden, Pridemate). */
+    static boolean gainsLife(final Card c) {
+        if (c.hasKeyword(forge.game.keyword.Keyword.LIFELINK)) {
+            return true;
+        }
+        for (final forge.game.trigger.Trigger t : c.getTriggers()) {
+            if (t.getMode() == forge.game.trigger.TriggerType.LifeGained
+                    || c.getSVar(t.getParamOrDefault("Execute", "")).startsWith("DB$ GainLife")) {
+                return true;
+            }
+        }
+        for (final SpellAbility s : c.getSpellAbilities()) {
+            if (s.getApi() == ApiType.GainLife) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** The library a shared draw leaves at least, so it never helps deck the AI (final round 5). */
     static final int SHARED_DRAW_LIBRARY = 5;
 
@@ -3855,7 +3986,10 @@ public final class CommanderCardsAi {
         }
         final forge.game.spellability.AbilityManaPart mp = ma.getManaPart();
         // final review M4: a tap too, so a creature that sacrifices itself for mana (Verdant Eidolon) is not reached
-        if (!sacrificesItself || !ma.getPayCosts().hasTapCost() || mp == null || mp.isSpecialMana() || !(mp.isAnyMana() || mp.isComboMana())) {
+        // final round 5, group 2: or a land that converts every turn (Hidden Grotto: {1}, {T}: one mana of any color)
+        final boolean landConverts = ma.getHostCard() != null && ma.getHostCard().isLand();
+        if (!(sacrificesItself || landConverts) || !ma.getPayCosts().hasTapCost() || mp == null || mp.isSpecialMana()
+                || !(mp.isAnyMana() || mp.isComboMana())) {
             return false;
         }
         final int amount = forge.game.ability.AbilityUtils.calculateAmount(ma.getHostCard(),

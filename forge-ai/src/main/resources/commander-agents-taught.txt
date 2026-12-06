@@ -579,3 +579,16 @@ Knight of the Last Breath
 Loran of the Third Path
 Maze of Ith
 Teyo, Geometric Tactician
+# Final round 5 (2026-12-06), groups 2 and 3: a land converter, plays weighed (ai-cards 13c)
+Dangerous Wager
+Painted Bluffs
+# Final round 5 (2026-12-06), groups 2 and 3: a land converter, plays weighed (ai-cards 13c) (flagged Random)
+Ancestral Mask
+Deafening Silence
+Ensnaring Bridge
+Everlasting Torment
+Extract from Darkness
+Hidden Grotto
+Manabarbs
+One with Nothing
+Soulherder

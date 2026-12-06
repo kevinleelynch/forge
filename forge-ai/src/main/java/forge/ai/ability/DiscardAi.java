@@ -33,6 +33,11 @@ public class DiscardAi extends SpellAbilityAi {
         if (wheel != null) {
             return wheel;
         }
+        // commander-agents ai-cards 13c: discarding its own hand only when it loses no more than it gets back
+        final AiAbilityDecision ownHand = CommanderCardsAi.discardOwnHand(ai, sa);
+        if (ownHand != null) {
+            return ownHand;
+        }
         final Card source = sa.getHostCard();
         final String sourceName = ComputerUtilAbility.getAbilitySourceName(sa);
         final String aiLogic = sa.getParamOrDefault("AILogic", "");

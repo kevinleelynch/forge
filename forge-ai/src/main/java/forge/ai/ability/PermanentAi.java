@@ -58,6 +58,11 @@ public class PermanentAi extends SpellAbilityAi {
         if (burn != null) {
             return burn;
         }
+        // commander-agents ai-cards 13c: symmetric permanents weighed (Manabarbs, Ensnaring Bridge)
+        final AiAbilityDecision weighed = CommanderCardsAi.symmetricPermanent(ai, sa);
+        if (weighed != null) {
+            return weighed;
+        }
 
         // check on legendary
         if (!source.ignoreLegendRule() && ai.isCardInPlay(source.getName())) {
