@@ -626,6 +626,9 @@ public class AiController {
         if (forCombo != null) {
             return forCombo;
         }
+        // commander-agents ai-cards 11d: leave out lands clearly worse than another in hand (a second Urza land of a kind,
+        // a Temple of the False God that will not tap next turn)
+        landList = forge.ai.ability.CommanderCardsAi.landDropsWorthIt(player, landList);
 
         // Plan the next land drops against the spells in hand (and the commander): which colours are needed when, and
         // whether a land that enters tapped costs anything this turn. It answers only when one land is clearly better.

@@ -426,3 +426,9 @@ Midnight Banshee
 Reiver Demon
 Soul Snuffers
 Thundercloud Shaman
+# Run 11 (2026-12-05): land drops
+Temple of the False God
+Urza's Mine
+Urza's Power Plant
+Urza's Tower
+Yavimaya, Cradle of Growth

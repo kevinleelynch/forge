@@ -1759,6 +1759,59 @@ public final class CommanderCardsAi {
     }
 
     /**
+     * Run 11: the land drops worth weighing, without those clearly worse than another in hand. A second Urza land of a
+     * kind it already controls loses to one of a kind it lacks (Urza's Mine, Power-Plant, Tower: the set makes seven);
+     * a land whose every mana ability needs more lands than it will control after this drop (Temple of the False God
+     * below five) loses to a land that taps. The list as it was when neither applies; never empty.
+     */
+    public static CardCollection landDropsWorthIt(final Player ai, final CardCollection lands) {
+        final java.util.Set<String> held = new java.util.HashSet<>();
+        for (final Card c : ai.getCardsIn(ZoneType.Battlefield)) {
+            final String kind = urzaKind(c);
+            if (kind != null) {
+                held.add(kind);
+            }
+        }
+        CardCollection out = lands;
+        if (lands.anyMatch(c -> urzaKind(c) != null && !held.contains(urzaKind(c)))) {
+            out = CardLists.filter(out, c -> urzaKind(c) == null || !held.contains(urzaKind(c)));
+        }
+        final CardCollection live = CardLists.filter(out, c -> c.getManaAbilities().anyMatch(m -> tapsAfterDrop(ai, c, m)));
+        if (!live.isEmpty()) {
+            out = CardLists.filter(out, c -> c.getManaAbilities().isEmpty() || live.contains(c));
+        }
+        return out.isEmpty() ? lands : out;
+    }
+
+    /** Mine, Power-Plant or Tower for an Urza's land; null for other cards. */
+    private static String urzaKind(final Card c) {
+        if (!c.isLand() || !c.getType().hasSubtype("Urza's")) {
+            return null;
+        }
+        for (final String kind : new String[] {"Mine", "Power-Plant", "Tower"}) {
+            if (c.getType().hasSubtype(kind)) {
+                return kind;
+            }
+        }
+        return null;
+    }
+
+    /** Whether a land's mana ability meets its own IsPresent condition once that land is played (Temple: five lands). */
+    private static boolean tapsAfterDrop(final Player ai, final Card land, final SpellAbility mana) {
+        if (!mana.hasParam("IsPresent")) {
+            return true;
+        }
+        final String valid = mana.getParam("IsPresent");
+        final String compare = mana.getParamOrDefault("PresentCompare", "GE1");
+        int count = CardLists.getValidCards(ai.getCardsIn(ZoneType.Battlefield), valid, ai, land, mana).size();
+        if (land.isValid(valid, ai, land, mana)) {
+            count++;
+        }
+        final int right = forge.game.ability.AbilityUtils.calculateAmount(land, compare.substring(2), mana);
+        return forge.util.Expressions.compare(count, compare, right);
+    }
+
+    /**
      * A trigger of the card itself entering the battlefield: "Card.Self", or (run 11) a narrowed self such as
      * "Card.wasCastFromYourHandByYou+Self" (Deathbringer Regent, Reiver Demon).
      */
