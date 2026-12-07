@@ -1168,7 +1168,10 @@ public class ComputerUtilMana {
      * is tapped last, and not a card with a filter ability, whose tap is worth more on the filter.
      */
     private static boolean isFreeSource(final Card c) {
-        return !c.isCreature() && getAIPlayableMana(c).stream().noneMatch(m -> getManaToActivate(m) > 0);
+        // commander-agents final round 5 (0.44.0 review M1): a land that converts colors (Hidden Grotto) is still free
+        // for its plain tap; only a filter's mana costs count against it
+        return !c.isCreature() && getAIPlayableMana(c).stream()
+                .noneMatch(m -> getManaToActivate(m) > 0 && !forge.ai.ability.CommanderCardsAi.convertsColors(m));
     }
 
     /**

@@ -2148,9 +2148,21 @@ public final class CommanderCardsAi {
                 return null; // anything else it does is not weighed here
             }
         }
+        // 0.44.0 review M3: a madness card is kept only while its madness cost fits the mana left after the spell
+        int left = forge.ai.ComputerUtilMana.getAvailableManaEstimate(ai, false) - host.getCMC();
         int lost = 0;
+        final java.util.List<Card> others = new java.util.ArrayList<>();
         for (final Card c : ai.getCardsIn(ZoneType.Hand)) {
-            if (!c.equals(host) && !c.hasKeyword(forge.game.keyword.Keyword.MADNESS)) {
+            if (!c.equals(host)) {
+                others.add(c);
+            }
+        }
+        others.sort(java.util.Comparator.comparingInt(CommanderCardsAi::madnessCost));
+        for (final Card c : others) {
+            final int madness = madnessCost(c);
+            if (madness >= 0 && madness <= left) {
+                left -= madness;
+            } else {
                 lost++;
             }
         }
@@ -2172,7 +2184,9 @@ public final class CommanderCardsAi {
         for (final forge.game.trigger.Trigger t : host.getTriggers()) {
             if (t.getMode() == forge.game.trigger.TriggerType.TapsForMana && "Land".equals(t.getParam("ValidCard"))
                     && host.getSVar(t.getParamOrDefault("Execute", "")).contains("Defined$ TriggeredActivator")
-                    && host.getSVar(t.getParamOrDefault("Execute", "")).startsWith("DB$ DealDamage")) {
+                    && host.getSVar(t.getParamOrDefault("Execute", "")).startsWith("DB$ DealDamage")
+                    // 0.44.0 review M2: damage only, not symmetric ramp too (Overabundance stays Forge's)
+                    && !host.getSVar(t.getParamOrDefault("Execute", "")).contains("SubAbility$")) {
                 final java.util.function.ToIntFunction<Player> margin = p -> p.getLife() - p.getLandsInPlay().size();
                 int weakest = Integer.MAX_VALUE;
                 for (final Player opp : ai.getOpponents()) {
@@ -2201,6 +2215,10 @@ public final class CommanderCardsAi {
             }
             if ("CantAttack".equals(st.getParam("Mode")) && "Creature.powerGTX".equals(st.getParam("ValidCard"))
                     && host.getSVar("X").startsWith("Count$ValidHand Card.YouOwn")) {
+                // 0.44.0 review M5: a second one adds nothing
+                if (ai.getCardsIn(ZoneType.Battlefield).anyMatch(c -> c.getName().equals(host.getName()))) {
+                    return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+                }
                 final int hand = ai.getCardsIn(ZoneType.Hand).size() - (host.isInZone(ZoneType.Hand) ? 1 : 0);
                 int mine = 0;
                 int theirs = 0;
@@ -2238,19 +2256,33 @@ public final class CommanderCardsAi {
         return false;
     }
 
+    /** A card's madness cost in mana, or -1 when it has no madness (final round 5's review). */
+    static int madnessCost(final Card c) {
+        for (final forge.game.keyword.KeywordInterface k : c.getKeywords(forge.game.keyword.Keyword.MADNESS)) {
+            final String[] parts = k.getOriginal().split(":");
+            if (parts.length > 1) {
+                return new forge.game.cost.Cost(parts[1], false).getTotalMana().getCMC();
+            }
+        }
+        return -1;
+    }
+
     /** A permanent that gains life or grows from it: lifelink, a life gain ability or trigger (Soul Warden, Pridemate). */
     static boolean gainsLife(final Card c) {
         if (c.hasKeyword(forge.game.keyword.Keyword.LIFELINK)) {
             return true;
         }
         for (final forge.game.trigger.Trigger t : c.getTriggers()) {
+            // 0.44.0 review I1: an engine, not the card's own enters trigger (a gain land's once only life)
             if (t.getMode() == forge.game.trigger.TriggerType.LifeGained
-                    || c.getSVar(t.getParamOrDefault("Execute", "")).startsWith("DB$ GainLife")) {
+                    || !selfEnters(t) && c.getSVar(t.getParamOrDefault("Execute", "")).startsWith("DB$ GainLife")) {
                 return true;
             }
         }
         for (final SpellAbility s : c.getSpellAbilities()) {
-            if (s.getApi() == ApiType.GainLife) {
+            // and not an ability that uses the card up (a Food's sacrifice)
+            if (s.getApi() == ApiType.GainLife && (s.getPayCosts() == null || !s.getPayCosts().getCostParts().stream()
+                    .anyMatch(p -> p instanceof forge.game.cost.CostSacrifice && p.payCostFromSource()))) {
                 return true;
             }
         }
@@ -3965,8 +3997,10 @@ public final class CommanderCardsAi {
      * Globe, Terrarion, Barbed Sextant). Forge's AI pays with a mana ability that costs mana only when it makes more
      * than it costs (a filter, ComputerUtilMana.isFilterManaAbility), so a color converter that sacrifices itself was
      * never used, and a spell it alone could pay for was never cast. True for a mana ability whose only costs are mana
-     * with no X, a tap and sacrificing itself, that makes at least as much as it costs in a choice of colors. It is a
-     * one-use source, so Forge's planner lists it after every reusable one and spends it only when they fall short.
+     * with no X, a tap and sacrificing itself, that makes at least as much as it costs in a choice of colors; and (final
+     * round 5) for a land whose only costs are mana and a tap that makes exactly what it costs in a choice of colors
+     * (Hidden Grotto). Forge's planner lists a converter after every reusable source and spends it only when they fall
+     * short.
      */
     public static boolean convertsColors(final SpellAbility ma) {
         if (ma.getApi() != ApiType.Mana || ma.getPayCosts() == null || !ma.getPayCosts().hasManaCost()) {
@@ -3994,6 +4028,8 @@ public final class CommanderCardsAi {
         }
         final int amount = forge.game.ability.AbilityUtils.calculateAmount(ma.getHostCard(),
                 ma.getParamOrDefault("Amount", "1"), ma);
-        return amount >= cost.getCMC();
+        // 0.44.0 review C1: a land only as a true converter, making exactly what it costs (Hidden Grotto, Painted
+        // Bluffs); a land that makes more (Wooded Bastion and the other filter lands) stays a filter, paid first
+        return sacrificesItself ? amount >= cost.getCMC() : amount == cost.getCMC();
     }
 }
