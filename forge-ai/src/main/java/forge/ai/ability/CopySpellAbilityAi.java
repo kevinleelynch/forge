@@ -188,6 +188,10 @@ public class CopySpellAbilityAi extends SpellAbilityAi {
         if (CommanderCardsAi.copiesRetargetedSpell(sa)) {
             return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
         }
+        // commander-agents ai-cards 13f: a spell's own optional copy of itself (Sevinne's Reclamation's flashback)
+        if (CommanderCardsAi.copiesItsOwnSpell(sa)) {
+            return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+        }
         if ("ChainOfSmog".equals(sa.getParam("AILogic"))) {
             return SpecialCardAi.ChainOfSmog.consider(aiPlayer, sa);
         }

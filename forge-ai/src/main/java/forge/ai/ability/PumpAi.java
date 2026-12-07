@@ -90,7 +90,8 @@ public class PumpAi extends PumpAiBase {
     @Override
     protected boolean checkPhaseRestrictions(final Player ai, final SpellAbility sa, final PhaseHandler ph) {
         // commander-agents ai-cards 4: Goblin Welder's swap and a player target carrier decide their own moment
-        if (CommanderCardsAi.swapsArtifacts(sa) || CommanderCardsAi.carriesPlayerTarget(sa)) {
+        if (CommanderCardsAi.swapsArtifacts(sa) || CommanderCardsAi.carriesPlayerTarget(sa)
+                || CommanderCardsAi.aimsExileWithTokens(sa)) {
             return true;
         }
         final Game game = ai.getGame();
@@ -139,6 +140,11 @@ public class PumpAi extends PumpAiBase {
         final AiAbilityDecision carrier = CommanderCardsAi.playerTargetCarrier(ai, sa);
         if (carrier != null) {
             return carrier;
+        }
+        // commander-agents ai-cards 13f: exile a permanent and its namesake tokens (Legions to Ashes)
+        final AiAbilityDecision legions = CommanderCardsAi.exileWithTokens(ai, sa);
+        if (legions != null) {
+            return legions;
         }
         // commander-agents ai-cards 4: sacrifice itself to shrink a creature to death (Phyrexian Plaguelord)
         final AiAbilityDecision itself = CommanderCardsAi.sacrificeItselfToRemove(ai, sa);

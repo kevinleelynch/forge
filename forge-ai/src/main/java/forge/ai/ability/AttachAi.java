@@ -417,6 +417,11 @@ public class AttachAi extends SpellAbilityAi {
      * @return the player
      */
     public static Player attachToPlayerAIPreferences(final Player aiPlayer, final SpellAbility sa, final boolean mandatory, List<Player> targetable) {
+        // commander-agents ai-cards 13f: graveyard hate on a player goes on an opponent (Wheel of Sun and Moon)
+        final Player hate = CommanderCardsAi.graveyardHateTarget(aiPlayer, sa, targetable);
+        if (hate != null) {
+            return hate;
+        }
         if ("Curse".equals(sa.getParam("AILogic"))) {
             if (!mandatory) {
                 targetable.removeAll(aiPlayer.getAllies());

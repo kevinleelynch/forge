@@ -2936,6 +2936,120 @@ public final class CommanderCardsAi {
     }
 
     /**
+     * ai-cards 13f (final round 5, group 4): an aura on a player that sends the enchanted player's cards elsewhere
+     * instead of their graveyard (Wheel of Sun and Moon). Forge's AttachAi took any player aura without a Curse logic
+     * for a gift and put it on the AI itself, where it shuts off its own graveyard and its own creatures' dies triggers.
+     * It goes on the targetable opponent with the most cards in their graveyard (the first such on a tie). Null for
+     * other auras, or when no opponent can be chosen.
+     */
+    public static Player graveyardHateTarget(final Player ai, final SpellAbility sa, final java.util.List<Player> targetable) {
+        final Card host = sa.getHostCard();
+        if (host == null || !host.isAura()) {
+            return null;
+        }
+        boolean hate = false;
+        for (final forge.game.replacement.ReplacementEffect re : host.getReplacementEffects()) {
+            if (re.getMode() == forge.game.replacement.ReplacementType.Moved
+                    && "Graveyard".equals(re.getParam("Destination"))
+                    && re.getParamOrDefault("ValidCard", "").contains("OwnedBy Player.EnchantedBy")) {
+                hate = true;
+                break;
+            }
+        }
+        if (!hate) {
+            return null;
+        }
+        Player best = null;
+        for (final Player p : targetable) {
+            if (p.isOpponentOf(ai) && (best == null
+                    || p.getCardsIn(ZoneType.Graveyard).size() > best.getCardsIn(ZoneType.Graveyard).size())) {
+                best = p;
+            }
+        }
+        return best;
+    }
+
+    /**
+     * ai-cards 13f (final round 5, group 4): a sorcery that returns a card of its own from its graveyard to the
+     * battlefield (Sevinne's Reclamation flashed back for Grizzly Bears). ChangeZoneAi timed every single target with
+     * ComputerUtilCard.useRemovalNow, made for removal, which holds a creature target in the second main phase. A
+     * sorcery has no later moment this turn, and its own creature is no removal target. A noncreature keeps Forge's
+     * timing, which also holds a card that only hurts it (Jinxed Idol).
+     */
+    public static boolean returnsOwnCardBySorcery(final Player ai, final SpellAbility sa, final Card choice,
+            final java.util.List<ZoneType> origin, final ZoneType destination) {
+        return choice != null && choice.isCreature() && sa.isSpell() && sa.getHostCard().isSorcery()
+                && destination == ZoneType.Battlefield
+                && origin.contains(ZoneType.Graveyard) && !origin.contains(ZoneType.Battlefield)
+                && ai.equals(choice.getOwner());
+    }
+
+    /**
+     * ai-cards 13f (final round 5, group 4): "copy this spell, you may choose new targets for the copy" (Sevinne's
+     * Reclamation, when cast by flashback). Forge's CopySpellAbilityAi only copies a spell already on the stack, so as
+     * a part of the spell it weighed, the copy failed it. The caster's own optional copy of the spell it is casting
+     * adds to a spell it chose to cast. True for a copy of its parent with no other controller, no unless cost and no
+     * AILogic (the Chain cards keep Forge's).
+     */
+    public static boolean copiesItsOwnSpell(final SpellAbility sa) {
+        return sa.getApi() == ApiType.CopySpellAbility && "Parent".equals(sa.getParam("Defined"))
+                && !sa.hasParam("Controller") && !sa.hasParam("UnlessCost") && !sa.hasParam("AILogic");
+    }
+
+    /**
+     * A pump with nothing to pump that only aims what follows: "exile target nonland permanent an opponent controls and
+     * all tokens that player controls with the same name" (Legions to Ashes). Forge's PumpAi looked for a creature of
+     * its own to pump.
+     */
+    public static boolean aimsExileWithTokens(final SpellAbility sa) {
+        final SpellAbility next = sa.getSubAbility();
+        // Declaration in Stone keeps Forge's own AILogic; a return to hand (Echoing Truth) or from a graveyard is not this
+        return sa.getApi() == ApiType.Pump && sa.usesTargeting() && next != null && !sa.hasParam("KW")
+                && !sa.hasParam("NumAtt") && !sa.hasParam("NumDef") && !sa.hasParam("AILogic")
+                && !sa.hasParam("TgtZone") && next.getApi() == ApiType.ChangeZoneAll
+                && "Exile".equals(next.getParam("Destination"))
+                && "Battlefield".equals(next.getParamOrDefault("Origin", "Battlefield"))
+                && next.getParamOrDefault("ChangeType", "").startsWith("TargetedCard.Self,")
+                && next.getParamOrDefault("ChangeType", "").contains("sharesNameWith Targeted");
+    }
+
+    /**
+     * ai-cards 13f (final round 5, group 4): Legions to Ashes aims at the opponents' permanent that takes the most with
+     * it: its own worth plus that of each token of the same name its controller has (each permanent of the name, for
+     * Legion's End and Sever the Bloodline). Null for other pumps.
+     */
+    public static AiAbilityDecision exileWithTokens(final Player ai, final SpellAbility sa) {
+        if (!aimsExileWithTokens(sa)) {
+            return null;
+        }
+        // Legions to Ashes takes only tokens with the name; Legion's End and Sever the Bloodline take any creature
+        final boolean tokensOnly = sa.getSubAbility().getParam("ChangeType").contains("+token");
+        Card best = null;
+        int bestWorth = 0;
+        for (final Card c : ai.getGame().getCardsIn(ZoneType.Battlefield)) {
+            if (!c.getController().isOpponentOf(ai) || !sa.canTarget(c)) {
+                continue;
+            }
+            int w = worth(c);
+            for (final Card t : c.getController().getCardsIn(ZoneType.Battlefield)) {
+                if (t != c && (t.isToken() || !tokensOnly) && t.sharesNameWith(c)) {
+                    w += worth(t);
+                }
+            }
+            if (best == null || w > bestWorth) {
+                best = c;
+                bestWorth = w;
+            }
+        }
+        sa.resetTargets();
+        if (best == null) {
+            return new AiAbilityDecision(0, AiPlayDecision.TargetingFailed);
+        }
+        sa.getTargets().add(best);
+        return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+    }
+
+    /**
      * A permanent whose enters trigger destroys or sacrifices broadly (Desolation Giant: all its other creatures, or
      * kicked all other creatures; Cataclysmic Gearhulk: each player keeps one of each permanent type): Forge's AI cast
      * them without weighing it. Holds when it would lose ENTER_WIPE_SLACK more than all opponents together; a kicker

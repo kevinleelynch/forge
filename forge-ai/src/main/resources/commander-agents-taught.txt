@@ -596,3 +596,8 @@ Soulherder
 Wizard's Rockets
 # Final round 5 (2026-12-06), group 2 dug further: mana the planner missed (ai-cards 13e) (flagged Random)
 Relic of Legends
+# Final round 5 (2026-12-06), group 4: spells not cast or aimed wrong (ai-cards 13f) (flagged Random)
+Legions to Ashes
+Meekstone
+Sevinne's Reclamation
+Wheel of Sun and Moon

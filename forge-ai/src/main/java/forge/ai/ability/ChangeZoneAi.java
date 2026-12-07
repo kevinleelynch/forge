@@ -1229,7 +1229,9 @@ public class ChangeZoneAi extends SpellAbilityAi {
                     }
 
                     //option to hold removal instead only applies for single targeted removal
+                    // commander-agents ai-cards 13f: a sorcery returning its own card is not removal to time
                     if (!immediately && sa.getMaxTargets() == 1
+                            && !CommanderCardsAi.returnsOwnCardBySorcery(ai, sa, choice, origin, destination)
                             && !ComputerUtilCard.useRemovalNow(sa, choice, 0, destination)) {
                         return false;
                     }
