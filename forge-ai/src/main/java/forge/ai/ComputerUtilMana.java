@@ -387,6 +387,11 @@ public class ComputerUtilMana {
             if (ma.getHostCard() == saHost) {
                 continue;
             }
+            // commander-agents ai-cards 13e (0.45.0 review C1): the Rockets pay with X as one; the ability being paid
+            // for is never this one (its own host is skipped above), so a chosen X is not touched
+            if (forge.ai.ability.CommanderCardsAi.convertsOneForX(ma)) {
+                ma.setXManaCostPaid(1);
+            }
 
             if (ma.getPayCosts().hasTapCost() && AiCardMemory.isRememberedCard(ai, ma.getHostCard(), MemorySet.PAYS_TAP_COST)) {
                 continue;
@@ -878,7 +883,7 @@ public class ComputerUtilMana {
                 // untapped legendary creature" stays after its own tap, as it does in a real payment
                 if (!ManaSacrifice.canUseAgainInTest(ai, saPayment)) {
                     sourcesForShards.values().removeIf(s -> s == saPayment
-                            || s.getHostCard() == saPayment.getHostCard() && sharesItsSource(saPayment, s));
+                            || s.getHostCard().equals(saPayment.getHostCard()) && sharesItsSource(saPayment, s));
                 }
             } else {
                 final CostPayment pay = new CostPayment(saPayment.getPayCosts(), saPayment);
@@ -2196,9 +2201,12 @@ public class ComputerUtilMana {
             if (cost.hasManaCost() && !isFilterManaAbility(a) && !forge.ai.ability.CommanderCardsAi.convertsColors(a)) {
                 continue;
             }
-            // commander-agents ai-cards 13e: Wizard's Rockets is planned with X as one
-            if (forge.ai.ability.CommanderCardsAi.convertsOneForX(a)) {
-                a.setXManaCostPaid(1);
+            // commander-agents ai-cards 13e: Wizard's Rockets is planned with X as one, for an AI player only; a person
+            // keeps it for the X they choose, and Auto pay never sacrifices it (0.45.0 review C1, M2). X is set where
+            // the AI pays with it (chooseManaAbility), never here: a person's pay mana screen lists mana on every
+            // update
+            if (forge.ai.ability.CommanderCardsAi.convertsOneForX(a) && !c.getController().isAI()) {
+                continue;
             }
 
             if (a.getRestrictions() != null && a.getRestrictions().isInstantSpeed()) {

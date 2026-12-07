@@ -2938,11 +2938,13 @@ public final class CommanderCardsAi {
     /**
      * ai-cards 13f (final round 5, group 4): an aura on a player that sends the enchanted player's cards elsewhere
      * instead of their graveyard (Wheel of Sun and Moon). Forge's AttachAi took any player aura without a Curse logic
-     * for a gift and put it on the AI itself, where it shuts off its own graveyard and its own creatures' dies triggers.
+     * for a gift and put it on the AI itself, where it shuts off its own graveyard and its own creatures' dies
+     * triggers.
      * It goes on the targetable opponent with the most cards in their graveyard (the first such on a tie). Null for
      * other auras, or when no opponent can be chosen.
      */
-    public static Player graveyardHateTarget(final Player ai, final SpellAbility sa, final java.util.List<Player> targetable) {
+    public static Player graveyardHateTarget(final Player ai, final SpellAbility sa,
+            final java.util.List<Player> targetable) {
         final Card host = sa.getHostCard();
         if (host == null || !host.isAura()) {
             return null;
@@ -2997,13 +2999,32 @@ public final class CommanderCardsAi {
     }
 
     /**
+     * ai-cards 13h (0.45.0 review I3): of these opponents, the one with the least life that can lose life and lose the
+     * game, for a targeted life loss (Sanguine Bond's drain); LifeLoseAi took the first in seat order. Null when none.
+     */
+    public static Player weakestThatCanLose(final Iterable<Player> opps) {
+        Player weakest = null;
+        for (final Player p : opps) {
+            if (p.canLoseLife() && !p.cantLoseForZeroOrLessLife()
+                    && (weakest == null || p.getLife() < weakest.getLife())) {
+                weakest = p;
+            }
+        }
+        return weakest;
+    }
+
+    /** The least a Legions to Ashes target must take with it: about a 2/2's worth (a lone 1/1 token is about 105). */
+    static final int EXILE_WITH_TOKENS_FLOOR = 150;
+
+    /**
      * A pump with nothing to pump that only aims what follows: "exile target nonland permanent an opponent controls and
      * all tokens that player controls with the same name" (Legions to Ashes). Forge's PumpAi looked for a creature of
      * its own to pump.
      */
     public static boolean aimsExileWithTokens(final SpellAbility sa) {
         final SpellAbility next = sa.getSubAbility();
-        // Declaration in Stone keeps Forge's own AILogic; a return to hand (Echoing Truth) or from a graveyard is not this
+        // Declaration in Stone keeps Forge's own AILogic; a return to hand (Echoing Truth) or from a graveyard is not
+        // this
         return sa.getApi() == ApiType.Pump && sa.usesTargeting() && next != null && !sa.hasParam("KW")
                 && !sa.hasParam("NumAtt") && !sa.hasParam("NumDef") && !sa.hasParam("AILogic")
                 && !sa.hasParam("TgtZone") && next.getApi() == ApiType.ChangeZoneAll
@@ -3016,27 +3037,40 @@ public final class CommanderCardsAi {
     /**
      * ai-cards 13f (final round 5, group 4): Legions to Ashes aims at the opponents' permanent that takes the most with
      * it: its own worth plus that of each token of the same name its controller has (each permanent of the name, for
-     * Legion's End and Sever the Bloodline). Null for other pumps.
+     * Legion's End and Sever the Bloodline). Sever the Bloodline takes every player's, so its own namesakes count
+     * against the target, and it holds when nothing comes out ahead (0.45.0 review I1). A target worth less than
+     * about a
+     * 2/2 (EXILE_WITH_TOKENS_FLOOR) is not worth the card (review M3). Null for other pumps.
      */
     public static AiAbilityDecision exileWithTokens(final Player ai, final SpellAbility sa) {
         if (!aimsExileWithTokens(sa)) {
             return null;
         }
+        final SpellAbility next = sa.getSubAbility();
+        final String type = next.getParam("ChangeType");
         // Legions to Ashes takes only tokens with the name; Legion's End and Sever the Bloodline take any creature
-        final boolean tokensOnly = sa.getSubAbility().getParam("ChangeType").contains("+token");
+        final boolean tokensOnly = type.contains("+token");
+        // Legions to Ashes and Legion's End take only the target controller's; Sever the Bloodline takes everyone's
+        final boolean controllersOnly = type.contains("ControlledBy TargetedController")
+                || "TargetedController".equals(next.getParam("Defined"));
         Card best = null;
-        int bestWorth = 0;
+        int bestWorth = EXILE_WITH_TOKENS_FLOOR - 1;
         for (final Card c : ai.getGame().getCardsIn(ZoneType.Battlefield)) {
             if (!c.getController().isOpponentOf(ai) || !sa.canTarget(c)) {
                 continue;
             }
             int w = worth(c);
-            for (final Card t : c.getController().getCardsIn(ZoneType.Battlefield)) {
-                if (t != c && (t.isToken() || !tokensOnly) && t.sharesNameWith(c)) {
+            for (final Card t : ai.getGame().getCardsIn(ZoneType.Battlefield)) {
+                if (t == c || !(t.isToken() || !tokensOnly) || !t.sharesNameWith(c)) {
+                    continue;
+                }
+                if (t.getController().equals(c.getController())) {
                     w += worth(t);
+                } else if (!controllersOnly) {
+                    w += t.getController().isOpponentOf(ai) ? worth(t) : -worth(t);
                 }
             }
-            if (best == null || w > bestWorth) {
+            if (w > bestWorth) {
                 best = c;
                 bestWorth = w;
             }
@@ -4153,8 +4187,9 @@ public final class CommanderCardsAi {
     /**
      * ai-cards 13e (final round 5, Kevin: dig further): "X, {T}, sacrifice this: add X mana in any combination of
      * colors" (Wizard's Rockets). Forge's planner reads an X cost as nothing and the X mana as none, so the ability was
-     * never used. It is planned with X as one, a color converter that sacrifices itself
-     * ({@link forge.ai.ComputerUtilMana} sets X before it plans): one mana in, one of any color out. True for a mana
+     * never used. It is planned with X as one, a color converter that sacrifices itself, for an AI player only
+     * ({@link forge.ai.ComputerUtilMana} sets X where the AI pays with it): one mana in, one of any color out. True
+     * for a mana
      * ability whose mana cost is exactly X, paid for X mana (Count$xPaid), whose other costs are a tap and sacrificing
      * itself, that makes any color or a combination.
      */

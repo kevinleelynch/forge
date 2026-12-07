@@ -230,13 +230,12 @@ public class LifeLoseAi extends SpellAbilityAi {
         sa.resetTargets();
         PlayerCollection opps = ai.getOpponents().filter(PlayerPredicates.isTargetableBy(sa));
         // try first to find Opponent that can lose life and lose the game
-        if (!opps.isEmpty()) {
-            for (Player opp : opps) {
-                if (opp.canLoseLife() && !opp.cantLoseForZeroOrLessLife()) {
-                    sa.getTargets().add(opp);
-                    return true;
-                }
-            }
+        // commander-agents ai-cards 13h (0.45.0 review I3): the one with the least life, not the first in seat order
+        // (Sanguine Bond's drain finishes the opponent it can)
+        final Player weakest = CommanderCardsAi.weakestThatCanLose(opps);
+        if (weakest != null) {
+            sa.getTargets().add(weakest);
+            return true;
         }
 
         // do that only if needed
