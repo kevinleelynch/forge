@@ -874,8 +874,11 @@ public class ComputerUtilMana {
                 }
 
                 // remove to prevent re-usage since resources don't get consumed, unless a sacrifice source has fodder left
+                // commander-agents ai-cards 13e: only the abilities that use the same card; Relic of Legends' "tap an
+                // untapped legendary creature" stays after its own tap, as it does in a real payment
                 if (!ManaSacrifice.canUseAgainInTest(ai, saPayment)) {
-                    sourcesForShards.values().removeIf(CardTraitPredicates.isHostCard(saPayment.getHostCard()));
+                    sourcesForShards.values().removeIf(s -> s == saPayment
+                            || s.getHostCard() == saPayment.getHostCard() && sharesItsSource(saPayment, s));
                 }
             } else {
                 final CostPayment pay = new CostPayment(saPayment.getPayCosts(), saPayment);
@@ -1143,6 +1146,20 @@ public class ComputerUtilMana {
                 sourcesForShards.values().removeIf(s -> s == used || (s.getHostCard().equals(used.getHostCard()) && !s.canPlay()));
             }
         }
+    }
+
+    /**
+     * Whether two mana abilities of one card compete for it: both have a cost paid by the card itself (a tap, a
+     * sacrifice, a counter). One whose cost asks nothing of its own card (Relic of Legends tapping a legend) can still
+     * be used after the other (commander-agents ai-cards 13e).
+     */
+    private static boolean sharesItsSource(final SpellAbility used, final SpellAbility other) {
+        return usesItsSource(used) && usesItsSource(other);
+    }
+
+    private static boolean usesItsSource(final SpellAbility m) {
+        return m.getPayCosts() == null || m.getPayCosts().getCostParts().stream()
+                .anyMatch(p -> p.payCostFromSource() && !(p instanceof CostPartMana));
     }
 
     /**
@@ -2179,6 +2196,10 @@ public class ComputerUtilMana {
             if (cost.hasManaCost() && !isFilterManaAbility(a) && !forge.ai.ability.CommanderCardsAi.convertsColors(a)) {
                 continue;
             }
+            // commander-agents ai-cards 13e: Wizard's Rockets is planned with X as one
+            if (forge.ai.ability.CommanderCardsAi.convertsOneForX(a)) {
+                a.setXManaCostPaid(1);
+            }
 
             if (a.getRestrictions() != null && a.getRestrictions().isInstantSpeed()) {
                 continue;
@@ -2217,6 +2238,9 @@ public class ComputerUtilMana {
     private static ManaCost getManaCostToActivate(final SpellAbility ma) {
         //TODO(correctness) this ignores cost modifiers, but might be too rare for the performance price
         final Cost cost = ma.getPayCosts();
+        if (cost != null && forge.ai.ability.CommanderCardsAi.convertsOneForX(ma)) {
+            return ManaCost.ONE; // commander-agents ai-cards 13e: X as one
+        }
         return cost == null || !cost.hasManaCost() ? null : cost.getCostMana().getMana();
     }
 

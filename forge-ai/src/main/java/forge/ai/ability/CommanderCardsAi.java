@@ -4006,6 +4006,9 @@ public final class CommanderCardsAi {
         if (ma.getApi() != ApiType.Mana || ma.getPayCosts() == null || !ma.getPayCosts().hasManaCost()) {
             return false;
         }
+        if (convertsOneForX(ma)) {
+            return true;
+        }
         final forge.card.mana.ManaCost cost = ma.getPayCosts().getCostMana().getMana();
         if (cost.countX() > 0 || cost.getCMC() <= 0) {
             return false;
@@ -4031,5 +4034,35 @@ public final class CommanderCardsAi {
         // 0.44.0 review C1: a land only as a true converter, making exactly what it costs (Hidden Grotto, Painted
         // Bluffs); a land that makes more (Wooded Bastion and the other filter lands) stays a filter, paid first
         return sacrificesItself ? amount >= cost.getCMC() : amount == cost.getCMC();
+    }
+
+    /**
+     * ai-cards 13e (final round 5, Kevin: dig further): "X, {T}, sacrifice this: add X mana in any combination of
+     * colors" (Wizard's Rockets). Forge's planner reads an X cost as nothing and the X mana as none, so the ability was
+     * never used. It is planned with X as one, a color converter that sacrifices itself
+     * ({@link forge.ai.ComputerUtilMana} sets X before it plans): one mana in, one of any color out. True for a mana
+     * ability whose mana cost is exactly X, paid for X mana (Count$xPaid), whose other costs are a tap and sacrificing
+     * itself, that makes any color or a combination.
+     */
+    public static boolean convertsOneForX(final SpellAbility ma) {
+        if (ma.getApi() != ApiType.Mana || ma.getPayCosts() == null || !ma.getPayCosts().hasManaCost()
+                || !"X".equals(ma.getParam("Amount")) || !"Count$xPaid".equals(ma.getSVar("X"))) {
+            return false;
+        }
+        final forge.card.mana.ManaCost cost = ma.getPayCosts().getCostMana().getMana();
+        if (cost.countX() != 1 || cost.getCMC() != 0) {
+            return false;
+        }
+        boolean sacrificesItself = false;
+        for (final forge.game.cost.CostPart part : ma.getPayCosts().getCostParts()) {
+            if (part instanceof forge.game.cost.CostSacrifice && part.payCostFromSource()) {
+                sacrificesItself = true;
+            } else if (!(part instanceof forge.game.cost.CostPartMana) && !(part instanceof forge.game.cost.CostTap)) {
+                return false;
+            }
+        }
+        final forge.game.spellability.AbilityManaPart mp = ma.getManaPart();
+        return sacrificesItself && ma.getPayCosts().hasTapCost() && mp != null && !mp.isSpecialMana()
+                && (mp.isAnyMana() || mp.isComboMana());
     }
 }
