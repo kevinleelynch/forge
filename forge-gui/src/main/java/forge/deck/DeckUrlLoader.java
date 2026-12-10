@@ -36,6 +36,10 @@ public final class DeckUrlLoader {
             "^(\\s*\\d+\\s+.+?)\\s+\\[[A-Z0-9_]{2,7}\\](?:\\s+\\S+)?\\s*$");
     // Every character outside the set DeckRecognizer.REX_DECK_NAME reads in a deck name
     private static final Pattern UNREAD_NAME_CHARACTERS = Pattern.compile("[^a-zA-Z0-9',/\\-\\s)\\](\\[#]");
+    // Names Windows keeps for devices, which no file may have, in any letter case
+    private static final Pattern WINDOWS_DEVICE_NAME = Pattern.compile("(?i)CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9]");
+    // The longest deck name taken from a site; a longer one is cut at a word
+    private static final int NAME_LIMIT = 80;
     private static final String URL_DECK_DIR_NAME = "URL";
     private static final String SUPPORTED_PROVIDERS = "Moxfield, Archidekt, TappedOut, MTGGoldfish";
     private static final Localizer localizer = Localizer.getInstance();
@@ -92,7 +96,8 @@ public final class DeckUrlLoader {
     }
 
     static String toDialogText(final DeckUrlProvider.RemoteDeck remoteDeck, final Collection<String> savedDeckNames) {
-        final Predicate<String> deckNameTaken = savedDeckNames::contains;
+        // Windows file names ignore letter case: "blue farm" and "Blue Farm" are the same file
+        final Predicate<String> deckNameTaken = name -> savedDeckNames.stream().anyMatch(name::equalsIgnoreCase);
         final String nameLine = toNameLine(remoteDeck.name(), deckNameTaken);
         // A printing Forge lacks falls back to the card by name, as the deck chooser's path (load) does
         final DeckRecognizer recognizer = new DeckRecognizer();
@@ -115,7 +120,7 @@ public final class DeckUrlLoader {
         final String noSlash = name.replace('/', ' ').replaceAll("\\s+", " ").trim();
         final DeckRecognizer recognizer = new DeckRecognizer();
         for (final String readable : new LinkedHashSet<>(List.of(name, noSlash, name + " Deck", noSlash + " Deck"))) {
-            if (!readsAsName(recognizer, readable)) {
+            if (!readsAsName(recognizer, readable) || WINDOWS_DEVICE_NAME.matcher(readable).matches()) {
                 continue;
             }
             // Saving under a saved deck's name would replace it without a question (the editor asks only when the
@@ -152,6 +157,11 @@ public final class DeckUrlLoader {
         plain = plain.replace("&", " and ");
         plain = UNREAD_NAME_CHARACTERS.matcher(plain).replaceAll(" ");
         plain = plain.replaceAll("\\s+", " ").trim();
+        if (plain.length() > NAME_LIMIT) {
+            // Cut at the last word that fits, or at the limit when one word is longer
+            final int lastSpace = plain.lastIndexOf(' ', NAME_LIMIT);
+            plain = plain.substring(0, lastSpace > 0 ? lastSpace : NAME_LIMIT).trim();
+        }
         return plain.isEmpty() ? null : plain;
     }
 
