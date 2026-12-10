@@ -28,15 +28,35 @@ final class ArchidektDeckUrlProvider implements DeckUrlProvider {
         final Map<?, ?> root = DeckUrlLoader.parseJsonObject(json, PROVIDER_NAME);
 
         final DeckUrlImportTextBuilder builder = new DeckUrlImportTextBuilder();
-        addCards(builder, root);
+        final int unnamed = addCards(builder, root) + countCustomCards(root);
+        // Cards Forge cannot name are not dropped silently: a note line the import window shows in its card list
+        final String note = unnamed == 0 ? ""
+                : "// " + (unnamed == 1 ? localizer.getMessage("lblDeckUrlCardWithoutName")
+                        : localizer.getMessage("lblDeckUrlCardsWithoutName", unnamed)) + "\n";
 
         return new RemoteDeck(
                 DeckUrlLoader.getDeckName(root, deckId, normalizedUrl,
                         localizer.getMessage("lblDeckUrlDefaultDeckName", PROVIDER_NAME), savedDecks),
                 getDeckFormat(root.get("deckFormat")),
                 normalizedUrl,
-                builder.toString(),
+                note + builder,
                 PROVIDER_NAME);
+    }
+
+    /** The site's own custom cards in the deck: Forge has none of them. */
+    private static int countCustomCards(final Map<?, ?> root) {
+        if (!(root.get("customCards") instanceof List<?> customCards)) {
+            return 0;
+        }
+        final Set<String> excludedCategories = getExcludedCategories(root);
+        int count = 0;
+        for (final Object cardValue : customCards) {
+            if (cardValue instanceof Map<?, ?> cardEntry && cardEntry.get("deletedAt") == null
+                    && !isExcludedCard(cardEntry, excludedCategories)) {
+                count += Math.max(0, DeckUrlLoader.getInt(cardEntry.get("quantity"), 1));
+            }
+        }
+        return count;
     }
 
     static String getDeckId(final String deckUrl) throws IOException {
@@ -47,13 +67,15 @@ final class ArchidektDeckUrlProvider implements DeckUrlProvider {
         throw new IOException(localizer.getMessage("lblCouldNotFindDeckUrlId", PROVIDER_NAME));
     }
 
-    private static void addCards(final DeckUrlImportTextBuilder builder, final Map<?, ?> root) throws IOException {
+    /** Adds the deck's cards; gives back how many it left out for having no name Forge can read. */
+    private static int addCards(final DeckUrlImportTextBuilder builder, final Map<?, ?> root) throws IOException {
         if (!(root.get("cards") instanceof List<?> cards)) {
             throw new IOException(localizer.getMessage("lblDeckUrlNotADeck", PROVIDER_NAME));
         }
 
         final Set<String> excludedCategories = getExcludedCategories(root);
         final Set<String> premierCategories = getPremierCategories(root);
+        int unnamed = 0;
         for (final Object cardValue : cards) {
             if (!(cardValue instanceof Map<?, ?> cardEntry) || cardEntry.get("deletedAt") != null) {
                 continue;
@@ -66,6 +88,7 @@ final class ArchidektDeckUrlProvider implements DeckUrlProvider {
 
             final String cardName = getCardName(cardEntry);
             if (cardName == null) {
+                unnamed += quantity;
                 continue;
             }
 
@@ -73,6 +96,7 @@ final class ArchidektDeckUrlProvider implements DeckUrlProvider {
                     DeckUrlLoader.getNestedString(cardEntry, "card", "edition", "editioncode"),
                     DeckUrlLoader.getNestedString(cardEntry, "card", "collectorNumber"));
         }
+        return unnamed;
     }
 
     private static Set<String> getExcludedCategories(final Map<?, ?> root) {
