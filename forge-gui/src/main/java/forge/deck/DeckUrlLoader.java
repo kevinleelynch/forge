@@ -70,7 +70,7 @@ public final class DeckUrlLoader {
         if (name == null) {
             return null;
         }
-        // A one word name can read as something else ("Name: Commander" is a section, "Name: Green" a colour)
+        // A one word name can read as something else ("Name: Commander" is a section, "Name: Creatures" a card type)
         final DeckRecognizer recognizer = new DeckRecognizer();
         for (final String line : List.of("Name: " + name, "Name: " + name + " Deck")) {
             final Token token = recognizer.recogniseNonCardToken(line);
