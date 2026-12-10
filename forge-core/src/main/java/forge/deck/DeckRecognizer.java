@@ -610,9 +610,14 @@ public class DeckRecognizer {
     public List<Token> parseCardList(String[] cardList) {
         List<Token> tokens = new ArrayList<>();
         DeckSection referenceDeckSectionInParsing = null;  // default
-        
+        // In the Commander deck format, the section the text's last heading named: a card that cannot be a commander
+        // leaves the Commander section without taking the cards after it along
+        DeckSection headingSection = null;
+
         for (String line : cardList) {
-            Token token = this.recognizeLine(line, referenceDeckSectionInParsing);
+            DeckSection lineSection = isCommanderDeckFormat() && headingSection != null
+                    ? headingSection : referenceDeckSectionInParsing;
+            Token token = this.recognizeLine(line, lineSection);
             if (token == null)
                 continue;
 
@@ -631,6 +636,7 @@ public class DeckRecognizer {
 
             if (token.getType() == TokenType.DECK_SECTION_NAME) {
                 referenceDeckSectionInParsing = DeckSection.valueOf(token.getText());
+                headingSection = referenceDeckSectionInParsing;
                 tokens.add(token);
                 continue;
             }
@@ -651,6 +657,11 @@ public class DeckRecognizer {
                     referenceDeckSectionInParsing = tokenSection;
                 }
                 tokens.add(token);
+                if (isCommanderDeckFormat() && headingSection == DeckSection.Commander
+                        && tokenSection != DeckSection.Commander) {
+                    tokens.add(Token.WarningMessage(Localizer.getInstance().getMessage("lblWarnNotACommander",
+                            tokenCard.getName(), tokenSection.name())));
+                }
                 continue;
             }
             // So Section and Token have now been already validated in recogniseLine
@@ -851,11 +862,11 @@ public class DeckRecognizer {
                 case "CM" -> DeckSection.Commander;
                 default -> DeckSection.matchingSection(card);
             };
-            if (cardSection.validate(card))
+            if (fitsSection(cardSection, card))
                 return cardSection;
         }
         if (currentDeckSection != null){
-            if (currentDeckSection.validate(card))
+            if (fitsSection(currentDeckSection, card))
                 return currentDeckSection;
             return DeckSection.matchingSection(card);
         }
@@ -884,6 +895,22 @@ public class DeckRecognizer {
             return deckFormat.isLegalCommander(card.getRules()) && !card.getRules().canBeBackground();
         }
         return DeckSection.Commander.validate(card);
+    }
+
+    /**
+     * Whether a card may stay in a section it was put under. In the Commander deck format the Commander section
+     * keeps only cards that may be a commander there (a Background too, as a second commander); any other format or
+     * section takes what the section takes.
+     */
+    private boolean fitsSection(final DeckSection section, final PaperCard card) {
+        if (section == DeckSection.Commander && isCommanderDeckFormat()) {
+            return this.deckFormat.isLegalCommander(card.getRules());
+        }
+        return section.validate(card);
+    }
+
+    private boolean isCommanderDeckFormat() {
+        return this.deckFormat == DeckFormat.Commander;
     }
 
     private boolean hasGameFormatConstraints() {
