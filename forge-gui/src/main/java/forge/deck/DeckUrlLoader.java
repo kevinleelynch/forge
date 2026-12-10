@@ -20,6 +20,8 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.text.Normalizer;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.concurrent.Callable;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -50,25 +52,45 @@ public final class DeckUrlLoader {
     }
 
     public static String loadImportText(final String deckUrl) throws IOException {
-        return loadImportText(deckUrl, name -> false);
+        return loadImportText(deckUrl, List.of());
     }
 
     /**
      * The text for the import window's card list.
-     * @param deckNameTaken whether a deck of that name is already saved where the window's deck will be saved
+     * @param savedDeckNames the names of the decks already saved where the window's deck will be saved
      */
-    public static String loadImportText(final String deckUrl, final Predicate<String> deckNameTaken) throws IOException {
+    public static String loadImportText(final String deckUrl, final Collection<String> savedDeckNames) throws IOException {
         final String normalizedUrl = normalizeUrl(deckUrl);
         final DeckUrlProvider provider = getProvider(normalizedUrl);
-        return toDialogText(provider.load(normalizedUrl, List.of()), deckNameTaken);
+        return toDialogText(provider.load(normalizedUrl, List.of()), savedDeckNames);
+    }
+
+    /** What the import window gets from loading an address: the card list's text, or the words of what went wrong. */
+    public record DialogLoad(String text, String error) {
+    }
+
+    /** Loads an address for the import window; never throws, so the window can always give its controls back. */
+    public static DialogLoad loadForDialog(final String deckUrl, final Collection<String> savedDeckNames) {
+        return loadForDialog(() -> loadImportText(deckUrl, savedDeckNames));
+    }
+
+    static DialogLoad loadForDialog(final Callable<String> load) {
+        try {
+            return new DialogLoad(load.call(), null);
+        } catch (final IOException ex) {
+            return new DialogLoad(null, ex.getMessage());
+        } catch (final Exception ex) {
+            throw ex instanceof RuntimeException runtime ? runtime : new IllegalStateException(ex);
+        }
     }
 
     /** The text the import window's card list gets for a loaded deck: a name line first, then the cards. */
     static String toDialogText(final DeckUrlProvider.RemoteDeck remoteDeck) {
-        return toDialogText(remoteDeck, name -> false);
+        return toDialogText(remoteDeck, List.of());
     }
 
-    static String toDialogText(final DeckUrlProvider.RemoteDeck remoteDeck, final Predicate<String> deckNameTaken) {
+    static String toDialogText(final DeckUrlProvider.RemoteDeck remoteDeck, final Collection<String> savedDeckNames) {
+        final Predicate<String> deckNameTaken = savedDeckNames::contains;
         final String nameLine = toNameLine(remoteDeck.name(), deckNameTaken);
         // A printing Forge lacks falls back to the card by name, as the deck chooser's path (load) does
         final DeckRecognizer recognizer = new DeckRecognizer();

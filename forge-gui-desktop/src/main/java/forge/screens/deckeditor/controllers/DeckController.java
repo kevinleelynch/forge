@@ -374,6 +374,11 @@ public class DeckController<T extends DeckBase> {
         return currentFolder.contains(deckName);
     }
 
+    /** The names of the decks saved in the folder this editor saves to. */
+    public java.util.Collection<String> getSavedDeckNames() {
+        return currentFolder.getItemNames();
+    }
+
     /**
      * Refresh current model or create new one if none
      */

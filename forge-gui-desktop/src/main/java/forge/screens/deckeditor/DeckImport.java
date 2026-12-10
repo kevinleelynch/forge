@@ -612,7 +612,7 @@ public class DeckImport<TModel extends DeckBase> extends FDialog {
             String error = null;
             try {
                 // The editor's saved deck names, so the loaded deck never takes one and replaces that deck on Save
-                deckText = DeckUrlLoader.loadImportText(url, host.getDeckController()::fileExists);
+                deckText = DeckUrlLoader.loadImportText(url, host.getDeckController().getSavedDeckNames());
             } catch (IOException ex) {
                 error = ex.getMessage();
             }
