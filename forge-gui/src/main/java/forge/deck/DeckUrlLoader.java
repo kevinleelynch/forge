@@ -67,7 +67,7 @@ public final class DeckUrlLoader {
     }
 
     static String toDialogText(final DeckUrlProvider.RemoteDeck remoteDeck, final Predicate<String> deckNameTaken) {
-        final String nameLine = toNameLine(remoteDeck.name());
+        final String nameLine = toNameLine(remoteDeck.name(), deckNameTaken);
         // A printing Forge lacks falls back to the card by name, as the deck chooser's path (load) does
         final DeckRecognizer recognizer = new DeckRecognizer();
         recognizer.forceImportBannedAndRestrictedCards();
@@ -78,20 +78,31 @@ public final class DeckUrlLoader {
         return nameLine == null ? cards.toString() : nameLine + "\n" + cards;
     }
 
-    private static String toNameLine(final String deckName) {
+    private static String toNameLine(final String deckName, final Predicate<String> deckNameTaken) {
         final String name = toImportableName(deckName);
         if (name == null) {
             return null;
         }
         // A one word name can read as something else ("Name: Commander" is a section, "Name: Creatures" a card type)
         final DeckRecognizer recognizer = new DeckRecognizer();
-        for (final String line : List.of("Name: " + name, "Name: " + name + " Deck")) {
-            final Token token = recognizer.recogniseNonCardToken(line);
-            if (token != null && token.getType() == TokenType.DECK_NAME) {
-                return line;
+        for (final String readable : List.of(name, name + " Deck")) {
+            if (!readsAsName(recognizer, readable)) {
+                continue;
             }
+            // Saving under a saved deck's name would replace it without a question (the editor asks only when the
+            // name was changed), so a taken name gets an ending: "Blue Farm (2)"
+            String free = readable;
+            for (int n = 2; n < 1000 && (deckNameTaken.test(free) || !readsAsName(recognizer, free)); n++) {
+                free = readable + " (" + n + ")";
+            }
+            return "Name: " + free;
         }
         return null;
+    }
+
+    private static boolean readsAsName(final DeckRecognizer recognizer, final String name) {
+        final Token token = recognizer.recogniseNonCardToken("Name: " + name);
+        return token != null && token.getType() == TokenType.DECK_NAME;
     }
 
     /**
