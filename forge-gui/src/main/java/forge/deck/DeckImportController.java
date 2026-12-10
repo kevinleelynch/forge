@@ -255,9 +255,42 @@ public class DeckImportController {
             }
             checkAndFixCommanderIn(DeckSection.Commander);
         }
+        if (this.currentDeckFormat == DeckFormat.Commander)
+            leaveOutSideboard();
 
         collectAllCardsInTokens();
         return tokens;
+    }
+
+    /**
+     * A Commander deck has no sideboard: only a companion goes there. Forge's Commander check takes at most ten
+     * sideboard cards, each within the commander's colours and one of a kind, so a site's sideboard could make the
+     * saved deck fail it. The other sideboard cards are left out, with one line that says so.
+     */
+    private void leaveOutSideboard() {
+        int leftOut = 0;
+        int sideboardHeading = -1;
+        for (int idx = 0; idx < tokens.size(); idx++) {
+            Token token = tokens.get(idx);
+            if (sideboardHeading < 0 && token.isDeckSection()
+                    && token.getText().equals(DeckSection.Sideboard.name()))
+                sideboardHeading = idx;
+            PaperCard card = token.getCard();
+            if (card == null || token.getTokenSection() != DeckSection.Sideboard
+                    || card.getRules().hasStartOfKeyword("Companion"))
+                continue;
+            leftOut += token.getQuantity();
+            tokens.remove(idx--);
+        }
+        if (leftOut == 0)
+            return;
+        Localizer localizer = Localizer.getInstance();
+        Token warning = Token.WarningMessage(leftOut == 1 ? localizer.getMessage("lblWarnSideboardCardLeftOut")
+                : localizer.getMessage("lblWarnSideboardCardsLeftOut", leftOut));
+        if (sideboardHeading >= 0)
+            tokens.add(sideboardHeading + 1, warning);
+        else
+            tokens.add(warning);
     }
 
     private void collectAllCardsInTokens(){
