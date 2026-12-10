@@ -69,25 +69,60 @@ public final class DeckUrlLoader {
         return toDialogText(provider.load(normalizedUrl, List.of()), savedDeckNames);
     }
 
-    /** What the import window gets from loading an address: the card list's text, or the words of what went wrong. */
+    /**
+     * What the import window gets from loading an address: the card list's text, or the words of what went wrong.
+     * Exactly one of the two is set, so the window never puts an empty text in its card list.
+     */
     public record DialogLoad(String text, String error) {
     }
 
     /** Loads an address for the import window; never throws, so the window can always give its controls back. */
     public static DialogLoad loadForDialog(final String deckUrl, final Collection<String> savedDeckNames) {
-        return loadForDialog(() -> loadImportText(deckUrl, savedDeckNames));
+        return loadForDialog(() -> loadImportText(deckUrl, savedDeckNames), siteName(deckUrl));
     }
 
     static DialogLoad loadForDialog(final Callable<String> load) {
+        return loadForDialog(load, null);
+    }
+
+    /** @param siteName the site's name for words with no other words of their own, or null when it is not known */
+    static DialogLoad loadForDialog(final Callable<String> load, final String siteName) {
+        final String couldNotRead = siteName == null ? localizer.getMessage("lblDeckUrlCouldNotRead")
+                : localizer.getMessage("lblDeckUrlCouldNotReach", siteName);
         try {
-            return new DialogLoad(load.call(), null);
+            final String text = load.call();
+            return text == null ? new DialogLoad(null, couldNotRead) : new DialogLoad(text, null);
         } catch (final IOException ex) {
-            return new DialogLoad(null, ex.getMessage());
+            // An exception with no words of its own (an EOFException) gets these
+            final String words = ex.getMessage();
+            return new DialogLoad(null, words == null || words.isBlank() ? couldNotRead : words);
         } catch (final Exception ex) {
             // Anything else (an answer of an unexpected shape, a bug): plain words, and the window's controls come back
             ex.printStackTrace();
             return new DialogLoad(null, localizer.getMessage("lblDeckUrlCouldNotRead"));
         }
+    }
+
+    /** The name of the site an address belongs to, for the words, or null for another site or no address. */
+    static String siteName(final String deckUrl) {
+        try {
+            final String host = getHost(normalizeUrl(deckUrl));
+            if (host.endsWith("moxfield.com")) {
+                return "Moxfield";
+            }
+            if (host.endsWith("archidekt.com")) {
+                return "Archidekt";
+            }
+            if (host.endsWith("tappedout.net")) {
+                return "TappedOut";
+            }
+            if (host.endsWith("mtggoldfish.com")) {
+                return "MTGGoldfish";
+            }
+        } catch (final IOException ignored) {
+            // no host: no site name
+        }
+        return null;
     }
 
     /** The text the import window's card list gets for a loaded deck: a name line first, then the cards. */

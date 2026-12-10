@@ -619,10 +619,13 @@ public class DeckImport<TModel extends DeckBase> extends FDialog {
                         ? Localizer.getInstance().getMessage("lblDeckUrlCouldNotRead") : loaded.error();
                 FThreads.invokeInEdtLater(() -> {
                     setUrlControlsEnabled(true, Localizer.getInstance().getMessage("lblLoad"));
-                    if (errorMsg != null) {
-                        FOptionPane.showErrorDialog(errorMsg, Localizer.getInstance().getMessage("lblUnableToLoadDeckUrl"));
-                    } else {
+                    if (resultText != null) {
                         txtInput.setText(resultText);
+                    } else {
+                        // Never clear the card list on a failure: words, and the list stays as it was
+                        FOptionPane.showErrorDialog(errorMsg != null ? errorMsg
+                                        : Localizer.getInstance().getMessage("lblDeckUrlCouldNotRead"),
+                                Localizer.getInstance().getMessage("lblUnableToLoadDeckUrl"));
                     }
                 });
             }
