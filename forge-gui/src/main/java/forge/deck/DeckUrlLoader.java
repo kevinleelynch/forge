@@ -55,8 +55,14 @@ public final class DeckUrlLoader {
     /** The text the import window's card list gets for a loaded deck: a name line first, then the cards. */
     static String toDialogText(final DeckUrlProvider.RemoteDeck remoteDeck) {
         final String nameLine = toNameLine(remoteDeck.name());
-        final String cards = remoteDeck.importText();
-        return nameLine == null ? cards : nameLine + "\n" + cards;
+        // A printing Forge lacks falls back to the card by name, as the deck chooser's path (load) does
+        final DeckRecognizer recognizer = new DeckRecognizer();
+        recognizer.forceImportBannedAndRestrictedCards();
+        final StringBuilder cards = new StringBuilder();
+        for (final String line : getRecognizableImportLines(recognizer, remoteDeck.importText())) {
+            cards.append(line).append('\n');
+        }
+        return nameLine == null ? cards.toString() : nameLine + "\n" + cards;
     }
 
     private static String toNameLine(final String deckName) {
