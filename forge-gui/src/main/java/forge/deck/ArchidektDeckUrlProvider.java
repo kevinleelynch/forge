@@ -19,7 +19,13 @@ final class ArchidektDeckUrlProvider implements DeckUrlProvider {
     @Override
     public RemoteDeck load(final String normalizedUrl, final Iterable<Deck> savedDecks) throws IOException {
         final String deckId = getDeckId(normalizedUrl);
-        final Map<?, ?> root = DeckUrlLoader.readJsonObject(API_BASE + deckId + "/", PROVIDER_NAME);
+        return fromJson(normalizedUrl, DeckUrlLoader.readUrl(API_BASE + deckId + "/", PROVIDER_NAME), savedDecks);
+    }
+
+    /** Reads the site's answer for a deck, without the network. */
+    static RemoteDeck fromJson(final String normalizedUrl, final String json, final Iterable<Deck> savedDecks) throws IOException {
+        final String deckId = getDeckId(normalizedUrl);
+        final Map<?, ?> root = DeckUrlLoader.parseJsonObject(json, PROVIDER_NAME);
 
         final DeckUrlImportTextBuilder builder = new DeckUrlImportTextBuilder();
         addCards(builder, root);

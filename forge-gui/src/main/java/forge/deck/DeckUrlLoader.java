@@ -46,7 +46,12 @@ public final class DeckUrlLoader {
     public static String loadImportText(final String deckUrl) throws IOException {
         final String normalizedUrl = normalizeUrl(deckUrl);
         final DeckUrlProvider provider = getProvider(normalizedUrl);
-        return provider.load(normalizedUrl, List.of()).importText();
+        return toDialogText(provider.load(normalizedUrl, List.of()));
+    }
+
+    /** The text the import window's card list gets for a loaded deck. */
+    static String toDialogText(final DeckUrlProvider.RemoteDeck remoteDeck) {
+        return remoteDeck.importText();
     }
 
     public static List<DeckProxy> getUrlDecks() {
@@ -214,7 +219,7 @@ public final class DeckUrlLoader {
         return readUrl(requestUrl, providerName, "text/plain, text/html, */*");
     }
 
-    private static String readUrl(final String requestUrl, final String providerName) throws IOException {
+    static String readUrl(final String requestUrl, final String providerName) throws IOException {
         return readUrl(requestUrl, providerName, "application/json");
     }
 
@@ -229,10 +234,15 @@ public final class DeckUrlLoader {
         try (InputStream stream = status >= 400 ? conn.getErrorStream() : conn.getInputStream()) {
             final String body = stream == null ? "" : readAll(stream);
             if (status >= 400) {
-                throw new IOException(localizer.getMessage("lblDeckUrlHttpRequestFailed", providerName, status));
+                throw httpFailure(providerName, status, body);
             }
             return body;
         }
+    }
+
+    /** The error for a site's answer with an HTTP error status. */
+    static IOException httpFailure(final String providerName, final int status, final String body) {
+        return new IOException(localizer.getMessage("lblDeckUrlHttpRequestFailed", providerName, status));
     }
 
     private static String readAll(final InputStream stream) throws IOException {
@@ -246,8 +256,8 @@ public final class DeckUrlLoader {
         return out.toString();
     }
 
-    static Map<?, ?> readJsonObject(final String requestUrl, final String providerName) throws IOException {
-        final Object parsed = new JsonParser(readUrl(requestUrl, providerName)).parse();
+    static Map<?, ?> parseJsonObject(final String json, final String providerName) throws IOException {
+        final Object parsed = new JsonParser(json).parse();
         if (parsed instanceof Map<?, ?> root) {
             return root;
         }
