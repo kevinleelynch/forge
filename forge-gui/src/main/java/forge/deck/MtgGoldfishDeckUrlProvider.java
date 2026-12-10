@@ -12,6 +12,7 @@ import java.util.regex.Pattern;
 
 final class MtgGoldfishDeckUrlProvider implements DeckUrlProvider {
     private static final Pattern DECK_URL = Pattern.compile("(?i)(?:^|/)deck/(\\d+)(?:[/?#]|$)");
+    private static final Pattern ARCHETYPE_URL = Pattern.compile("(?i)(?:^|/)archetype/");
     private static final Pattern CARD_LINE = Pattern.compile("^(\\d+)\\s+(.+)$");
     private static final Pattern TITLE = Pattern.compile("(?is)<title>\\s*(.*?)\\s*(?:-\\s*Original Deck)?\\s*</title>");
     private static final Pattern FORMAT = inputValuePattern("deck_input_format");
@@ -39,6 +40,9 @@ final class MtgGoldfishDeckUrlProvider implements DeckUrlProvider {
         final Matcher matcher = DECK_URL.matcher(deckUrl);
         if (matcher.find()) {
             return matcher.group(1);
+        }
+        if (ARCHETYPE_URL.matcher(deckUrl).find()) {
+            throw new IOException(localizer.getMessage("lblDeckUrlArchetypePage"));
         }
         throw new IOException(localizer.getMessage("lblCouldNotFindDeckUrlId", PROVIDER_NAME));
     }

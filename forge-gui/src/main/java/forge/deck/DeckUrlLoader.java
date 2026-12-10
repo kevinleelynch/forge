@@ -285,6 +285,18 @@ public final class DeckUrlLoader {
 
     /** The error for a site's answer with an HTTP error status. */
     static IOException httpFailure(final String providerName, final int status, final String body) {
+        // A site's own answer for a deck it will not show is JSON (Archidekt, Moxfield); a check that turns
+        // programs away answers with a web page or nothing
+        final boolean siteAnswer = body != null && (body.trim().startsWith("{") || body.trim().startsWith("["));
+        if (status == 404) {
+            return new IOException(localizer.getMessage("lblDeckUrlDeckNotFound", providerName));
+        }
+        if (status == 401 || status == 403 && siteAnswer) {
+            return new IOException(localizer.getMessage("lblDeckUrlPrivateDeck", providerName));
+        }
+        if ((status == 403 || status == 503) && !siteAnswer) {
+            return new IOException(localizer.getMessage("lblDeckUrlRefused", providerName));
+        }
         return new IOException(localizer.getMessage("lblDeckUrlHttpRequestFailed", providerName, status));
     }
 
