@@ -49,7 +49,7 @@ final class ArchidektDeckUrlProvider implements DeckUrlProvider {
 
     private static void addCards(final DeckUrlImportTextBuilder builder, final Map<?, ?> root) throws IOException {
         if (!(root.get("cards") instanceof List<?> cards)) {
-            throw new IOException(localizer.getMessage("lblDeckUrlUnexpectedResponse", PROVIDER_NAME));
+            throw new IOException(localizer.getMessage("lblDeckUrlNotADeck", PROVIDER_NAME));
         }
 
         final Set<String> excludedCategories = getExcludedCategories(root);

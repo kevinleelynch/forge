@@ -43,7 +43,7 @@ final class TappedOutDeckUrlProvider implements DeckUrlProvider {
     static String toImportText(final String html) throws IOException {
         final Matcher matcher = MTGA_EXPORT.matcher(html);
         if (!matcher.find()) {
-            throw new IOException(localizer.getMessage("lblDeckUrlUnexpectedResponse", PROVIDER_NAME));
+            throw new IOException(localizer.getMessage("lblDeckUrlNotADeck", PROVIDER_NAME));
         }
 
         final StringBuilder main = new StringBuilder();

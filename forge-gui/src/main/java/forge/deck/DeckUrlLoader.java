@@ -299,20 +299,32 @@ public final class DeckUrlLoader {
     }
 
     private static String readUrl(final String requestUrl, final String providerName, final String accept) throws IOException {
-        final HttpURLConnection conn = (HttpURLConnection) new URL(requestUrl).openConnection();
-        conn.setRequestProperty("Accept", accept);
-        conn.setRequestProperty("User-Agent", "Forge Deck URL Loader");
-        conn.setConnectTimeout(15000);
-        conn.setReadTimeout(30000);
+        final int status;
+        final String body;
+        try {
+            final HttpURLConnection conn = (HttpURLConnection) new URL(requestUrl).openConnection();
+            conn.setRequestProperty("Accept", accept);
+            conn.setRequestProperty("User-Agent", "Forge Deck URL Loader");
+            conn.setConnectTimeout(15000);
+            conn.setReadTimeout(30000);
 
-        final int status = conn.getResponseCode();
-        try (InputStream stream = status >= 400 ? conn.getErrorStream() : conn.getInputStream()) {
-            final String body = stream == null ? "" : readAll(stream);
-            if (status >= 400) {
-                throw httpFailure(providerName, status, body);
+            status = conn.getResponseCode();
+            try (InputStream stream = status >= 400 ? conn.getErrorStream() : conn.getInputStream()) {
+                body = stream == null ? "" : readAll(stream);
             }
-            return body;
+        } catch (final IOException ex) {
+            // No answer: no internet, a name that does not resolve, a refused connection or a time out
+            throw couldNotReach(providerName, ex);
         }
+        if (status >= 400) {
+            throw httpFailure(providerName, status, body);
+        }
+        return body;
+    }
+
+    /** The error for a site that gave no answer at all, in place of Java's own words ("Read timed out"). */
+    static IOException couldNotReach(final String providerName, final IOException cause) {
+        return new IOException(localizer.getMessage("lblDeckUrlCouldNotReach", providerName), cause);
     }
 
     /** The error for a site's answer with an HTTP error status. */
@@ -326,8 +338,12 @@ public final class DeckUrlLoader {
         if (status == 401 || status == 403 && siteAnswer) {
             return new IOException(localizer.getMessage("lblDeckUrlPrivateDeck", providerName));
         }
-        if ((status == 403 || status == 503) && !siteAnswer) {
+        if (status == 403) {
             return new IOException(localizer.getMessage("lblDeckUrlRefused", providerName));
+        }
+        if (status == 503) {
+            // The site is down for a while
+            return new IOException(localizer.getMessage("lblDeckUrlCouldNotReach", providerName));
         }
         return new IOException(localizer.getMessage("lblDeckUrlHttpRequestFailed", providerName, status));
     }
@@ -344,11 +360,17 @@ public final class DeckUrlLoader {
     }
 
     static Map<?, ?> parseJsonObject(final String json, final String providerName) throws IOException {
-        final Object parsed = new JsonParser(json).parse();
+        final Object parsed;
+        try {
+            parsed = new JsonParser(json).parse();
+        } catch (final IOException ex) {
+            // Not JSON: a captive portal's sign in page, a site's error page
+            throw new IOException(localizer.getMessage("lblDeckUrlNotADeck", providerName), ex);
+        }
         if (parsed instanceof Map<?, ?> root) {
             return root;
         }
-        throw new IOException(localizer.getMessage("lblDeckUrlUnexpectedResponse", providerName));
+        throw new IOException(localizer.getMessage("lblDeckUrlNotADeck", providerName));
     }
 
     static String getNestedString(final Map<?, ?> map, final String... keys) {
