@@ -296,6 +296,8 @@ public class DeckImportController {
             commandersCandidateCount += ccTokenPair.getRight().getQuantity();
 
         if (commandersCandidateCount > 1){
+            if (targetDeckSection == DeckSection.Commander && isLegalCommanderPair(candidateCommanderTokens))
+                return;  // two commanders that may lead together
             String msg = getListOfCandidateCommandersIn(targetDeckSection, candidateCommanderTokens,
                     commandersCandidateCount);
             Token warningMsg = Token.WarningMessage(msg);
@@ -364,6 +366,19 @@ public class DeckImportController {
                 candidateCommandersInSide.add(secTokenPair);
         }
         return candidateCommandersInSide;
+    }
+
+    /** In the Commander deck format, two different cards that Forge lets lead together (partners, a background, ...). */
+    private boolean isLegalCommanderPair(List<Pair<Integer, Token>> candidates) {
+        if (this.currentDeckFormat != DeckFormat.Commander || candidates.size() != 2)
+            return false;
+        Token first = candidates.get(0).getRight();
+        Token second = candidates.get(1).getRight();
+        if (first.getQuantity() != 1 || second.getQuantity() != 1
+                || first.getCard().getName().equals(second.getCard().getName()))
+            return false;
+        // The same check as the Commander deck conformance (DeckFormat.getDeckConformanceProblem)
+        return first.getCard().getRules().canBePartnerCommanders(second.getCard().getRules());
     }
 
     private boolean isCommanderCandidate(PaperCard card, DeckSection targetDeckSection) {
