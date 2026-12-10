@@ -244,9 +244,12 @@ public class DeckImportController {
         if (parsedTokens != null)
             tokens.addAll(parsedTokens);
 
+        // In the Commander deck format, a list with a Commander heading has named its commander: when Forge lacks that
+        // card, no other card is taken in its place
+        boolean commanderNamed = this.currentDeckFormat == DeckFormat.Commander && inputContainsCommanderSection(input);
         if (this.currentGameFormatAllowsCommander()) {
             List<Pair<Integer, Token>> commanderTokens = getTokensInSection(DeckSection.Commander);
-            if (commanderTokens.isEmpty()) {
+            if (commanderTokens.isEmpty() && !commanderNamed) {
                 // Check commanders in Sideboard only if the commander section is empty
                 if(!getTokensInSection(DeckSection.Sideboard).isEmpty())
                     checkAndFixCommanderIn(DeckSection.Sideboard);
@@ -255,11 +258,32 @@ public class DeckImportController {
             }
             checkAndFixCommanderIn(DeckSection.Commander);
         }
-        if (this.currentDeckFormat == DeckFormat.Commander)
+        if (this.currentDeckFormat == DeckFormat.Commander) {
+            noteCommandersForgeLacks();
             leaveOutSideboard();
+        }
 
         collectAllCardsInTokens();
         return tokens;
+    }
+
+    /** A plain line after each card under the Commander heading that Forge does not have. */
+    private void noteCommandersForgeLacks() {
+        DeckSection section = null;
+        for (int idx = 0; idx < tokens.size(); idx++) {
+            Token token = tokens.get(idx);
+            if (token.isDeckSection()) {
+                section = DeckSection.smartValueOf(token.getText());
+                continue;
+            }
+            if (section != DeckSection.Commander || token.getType() != TokenType.UNKNOWN_CARD)
+                continue;
+            // The token's text is the card's name, with its set code after it or the line's count before it
+            String name = token.getText().replaceFirst("^\\d+x?\\s+", "")
+                    .replaceFirst("\\s*\\[[^\\]]*\\]\\s*$", "").trim();
+            tokens.add(++idx, Token.WarningMessage(
+                    Localizer.getInstance().getMessage("lblWarnCommanderNotInForge", name)));
+        }
     }
 
     /**
