@@ -21,6 +21,7 @@ import java.nio.charset.StandardCharsets;
 import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -83,9 +84,12 @@ public final class DeckUrlLoader {
         if (name == null) {
             return null;
         }
-        // A one word name can read as something else ("Name: Commander" is a section, "Name: Creatures" a card type)
+        // A name can read as something else: "Name: Commander" is a section, "Name: Creatures" a card type, and
+        // "Name: Blink/Flicker" the card Flicker (a single slash reads as a split card's "//"). Slashes go first,
+        // then " Deck" is added.
+        final String noSlash = name.replace('/', ' ').replaceAll("\\s+", " ").trim();
         final DeckRecognizer recognizer = new DeckRecognizer();
-        for (final String readable : List.of(name, name + " Deck")) {
+        for (final String readable : new LinkedHashSet<>(List.of(name, noSlash, name + " Deck", noSlash + " Deck"))) {
             if (!readsAsName(recognizer, readable)) {
                 continue;
             }
@@ -100,9 +104,13 @@ public final class DeckUrlLoader {
         return null;
     }
 
+    /** Whether the line "Name: " + name reads, as the import window reads it, as that whole name and nothing else. */
     private static boolean readsAsName(final DeckRecognizer recognizer, final String name) {
-        final Token token = recognizer.recogniseNonCardToken("Name: " + name);
-        return token != null && token.getType() == TokenType.DECK_NAME;
+        if (name.isEmpty()) {
+            return false;
+        }
+        final Token token = recognizer.recognizeLine("Name: " + name, null);
+        return token != null && token.getType() == TokenType.DECK_NAME && name.equals(token.getText());
     }
 
     /**
