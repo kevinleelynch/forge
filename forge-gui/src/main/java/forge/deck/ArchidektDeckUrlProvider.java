@@ -165,9 +165,11 @@ final class ArchidektDeckUrlProvider implements DeckUrlProvider {
     }
 
     private static String getCardName(final Map<?, ?> cardEntry) {
-        String cardName = DeckUrlLoader.getNestedString(cardEntry, "card", "displayName");
+        // The oracle name first: it is the card's own name, which Forge always has. displayName is the name printed on
+        // an alternate printing (Godzilla, Doom Inevitable for Yidaro), which Forge knows only for some printings.
+        String cardName = DeckUrlLoader.getNestedString(cardEntry, "card", "oracleCard", "name");
         if (cardName == null) {
-            cardName = DeckUrlLoader.getNestedString(cardEntry, "card", "oracleCard", "name");
+            cardName = DeckUrlLoader.getNestedString(cardEntry, "card", "displayName");
         }
         return cardName;
     }
