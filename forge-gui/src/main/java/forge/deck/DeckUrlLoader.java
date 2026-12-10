@@ -18,6 +18,7 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -28,6 +29,8 @@ import java.util.regex.Pattern;
 public final class DeckUrlLoader {
     private static final Pattern PRINTING_HINT = Pattern.compile(
             "^(\\s*\\d+\\s+.+?)\\s+\\[[A-Z0-9_]{2,7}\\](?:\\s+\\*?[0-9A-Z]+(?:\\S[0-9A-Z]*)?)?\\s*$");
+    // Every character outside the set DeckRecognizer.REX_DECK_NAME reads in a deck name
+    private static final Pattern UNREAD_NAME_CHARACTERS = Pattern.compile("[^a-zA-Z0-9',/\\-\\s)\\](\\[#]");
     private static final String URL_DECK_DIR_NAME = "URL";
     private static final String SUPPORTED_PROVIDERS = "Moxfield, Archidekt, TappedOut, MTGGoldfish";
     private static final Localizer localizer = Localizer.getInstance();
@@ -49,9 +52,43 @@ public final class DeckUrlLoader {
         return toDialogText(provider.load(normalizedUrl, List.of()));
     }
 
-    /** The text the import window's card list gets for a loaded deck. */
+    /** The text the import window's card list gets for a loaded deck: a name line first, then the cards. */
     static String toDialogText(final DeckUrlProvider.RemoteDeck remoteDeck) {
-        return remoteDeck.importText();
+        final String nameLine = toNameLine(remoteDeck.name());
+        final String cards = remoteDeck.importText();
+        return nameLine == null ? cards : nameLine + "\n" + cards;
+    }
+
+    private static String toNameLine(final String deckName) {
+        final String name = toImportableName(deckName);
+        if (name == null) {
+            return null;
+        }
+        // A one word name can read as something else ("Name: Commander" is a section, "Name: Green" a colour)
+        final DeckRecognizer recognizer = new DeckRecognizer();
+        for (final String line : List.of("Name: " + name, "Name: " + name + " Deck")) {
+            final Token token = recognizer.recogniseNonCardToken(line);
+            if (token != null && token.getType() == TokenType.DECK_NAME) {
+                return line;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * The deck's name in the characters the importer's name line reads (DeckRecognizer.REX_DECK_NAME stops at the
+     * first other one): accents dropped, "&" as "and", anything else unread as a space. Characters a file name cannot
+     * hold are left to the deck's own file name rule (DeckBase.getBestFileName). Null when nothing is left.
+     */
+    static String toImportableName(final String name) {
+        if (name == null) {
+            return null;
+        }
+        String plain = Normalizer.normalize(name.replace('’', '\''), Normalizer.Form.NFD).replaceAll("\\p{M}", "");
+        plain = plain.replace("&", " and ");
+        plain = UNREAD_NAME_CHARACTERS.matcher(plain).replaceAll(" ");
+        plain = plain.replaceAll("\\s+", " ").trim();
+        return plain.isEmpty() ? null : plain;
     }
 
     public static List<DeckProxy> getUrlDecks() {
