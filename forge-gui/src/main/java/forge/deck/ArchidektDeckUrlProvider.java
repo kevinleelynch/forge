@@ -53,6 +53,7 @@ final class ArchidektDeckUrlProvider implements DeckUrlProvider {
         }
 
         final Set<String> excludedCategories = getExcludedCategories(root);
+        final Set<String> premierCategories = getPremierCategories(root);
         for (final Object cardValue : cards) {
             if (!(cardValue instanceof Map<?, ?> cardEntry) || cardEntry.get("deletedAt") != null) {
                 continue;
@@ -68,7 +69,7 @@ final class ArchidektDeckUrlProvider implements DeckUrlProvider {
                 continue;
             }
 
-            builder.add(getSection(cardEntry), quantity, cardName,
+            builder.add(getSection(cardEntry, premierCategories), quantity, cardName,
                     DeckUrlLoader.getNestedString(cardEntry, "card", "edition", "editioncode"),
                     DeckUrlLoader.getNestedString(cardEntry, "card", "collectorNumber"));
         }
@@ -90,21 +91,44 @@ final class ArchidektDeckUrlProvider implements DeckUrlProvider {
         return excludedCategories;
     }
 
-    private static boolean isExcludedCard(final Map<?, ?> cardEntry, final Set<String> excludedCategories) {
-        if (!(cardEntry.get("categories") instanceof List<?> categories)) {
-            return false;
+    /** The categories Archidekt shows as the deck's commander: flagged isPremier, whatever their name. */
+    private static Set<String> getPremierCategories(final Map<?, ?> root) {
+        final Set<String> premierCategories = new HashSet<>();
+        if (!(root.get("categories") instanceof List<?> categories)) {
+            return premierCategories;
         }
         for (final Object categoryValue : categories) {
-            if (categoryValue instanceof String category && excludedCategories.contains(category)) {
-                return true;
+            if (categoryValue instanceof Map<?, ?> category && Boolean.TRUE.equals(category.get("isPremier"))) {
+                final String name = DeckUrlLoader.getString(category.get("name"), null);
+                if (name != null) {
+                    premierCategories.add(name);
+                }
             }
         }
-        return false;
+        return premierCategories;
     }
 
-    private static DeckSection getSection(final Map<?, ?> cardEntry) {
+    /** Archidekt places a card by its first category: a later category not in the deck does not take it out. */
+    private static String getFirstCategory(final Map<?, ?> cardEntry) {
+        if (cardEntry.get("categories") instanceof List<?> categories && !categories.isEmpty()
+                && categories.get(0) instanceof String category) {
+            return category;
+        }
+        return null;
+    }
+
+    private static boolean isExcludedCard(final Map<?, ?> cardEntry, final Set<String> excludedCategories) {
+        final String firstCategory = getFirstCategory(cardEntry);
+        return firstCategory != null && excludedCategories.contains(firstCategory);
+    }
+
+    private static DeckSection getSection(final Map<?, ?> cardEntry, final Set<String> premierCategories) {
         if (Boolean.TRUE.equals(cardEntry.get("companion"))) {
             return DeckSection.Sideboard;
+        }
+        final String firstCategory = getFirstCategory(cardEntry);
+        if (firstCategory != null && premierCategories.contains(firstCategory)) {
+            return DeckSection.Commander;
         }
         if (cardEntry.get("categories") instanceof List<?> categories) {
             for (final Object categoryValue : categories) {
