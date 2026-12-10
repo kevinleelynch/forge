@@ -122,7 +122,8 @@ public final class DeckUrlLoader {
         if (name == null) {
             return null;
         }
-        String plain = Normalizer.normalize(name.replace('’', '\''), Normalizer.Form.NFD).replaceAll("\\p{M}", "");
+        // The curly apostrophe (U+2019, written by code) as a plain one; the importer reads only the plain one
+        String plain = Normalizer.normalize(name.replace((char) 0x2019, '\''), Normalizer.Form.NFD).replaceAll("\\p{M}", "");
         plain = plain.replace("&", " and ");
         plain = UNREAD_NAME_CHARACTERS.matcher(plain).replaceAll(" ");
         plain = plain.replaceAll("\\s+", " ").trim();
@@ -357,6 +358,11 @@ public final class DeckUrlLoader {
             }
         }
         return out.toString();
+    }
+
+    /** Kept for providers written against Forge's own loader, which fetched and parsed in one call. */
+    static Map<?, ?> readJsonObject(final String requestUrl, final String providerName) throws IOException {
+        return parseJsonObject(readUrl(requestUrl, providerName), providerName);
     }
 
     static Map<?, ?> parseJsonObject(final String json, final String providerName) throws IOException {
