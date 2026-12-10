@@ -52,6 +52,8 @@ public class DeckImportController {
     private GameType currentGameType;
     private final List<DeckSection> allowedSections = new ArrayList<>();
     private boolean commanderAutoDetected = false;
+    // Whether this parse already has a line asking the person to choose or replace the commander
+    private boolean commanderChoiceAsked = false;
     private ItemPool<PaperCard> playerInventory;
     /**
      * If a free card is missing from a player's inventory (e.g. a basic land), it gets run through this function, which
@@ -203,6 +205,7 @@ public class DeckImportController {
     public List<Token> parseInput(String input) {
         tokens.clear();
         cardsInTokens.clear();
+        commanderChoiceAsked = false;
         // Drop the previous parse's auto-added section so it tracks the current text
         if (commanderAutoDetected) {
             this.allowedSections.remove(DeckSection.Commander);
@@ -261,10 +264,45 @@ public class DeckImportController {
         if (this.currentDeckFormat == DeckFormat.Commander) {
             noteCommandersForgeLacks();
             leaveOutSideboard();
+            noteWhatKeepsTheDeckFromTheLists();
         }
 
         collectAllCardsInTokens();
         return tokens;
+    }
+
+    /**
+     * A Commander deck with no commander, or not exactly 100 cards in the Commander and Main sections, fails Forge's
+     * Commander check, so lists that show only playable decks leave it out: a plain line at the top says so. No
+     * commander is said only when no other line already asks for one ("potential Commander Cards", a commander Forge
+     * does not have). Nothing is said for a card list with no cards.
+     */
+    private void noteWhatKeepsTheDeckFromTheLists() {
+        boolean anyCard = false;
+        boolean hasCommander = false;
+        int cards = 0;
+        for (Token token : tokens) {
+            if (token.getCard() == null)
+                continue;
+            anyCard = true;
+            if (!token.isTokenForDeck() || (token.getType() == TokenType.LIMITED_CARD && !this.includeBnRInDeck))
+                continue;  // not imported, as in accept()
+            DeckSection section = token.getTokenSection();
+            if (section == DeckSection.Commander)
+                hasCommander = true;
+            if (section == DeckSection.Commander || section == DeckSection.Main)
+                cards += token.getQuantity();
+        }
+        if (!anyCard)
+            return;
+        Localizer localizer = Localizer.getInstance();
+        List<Token> lines = new ArrayList<>();
+        if (!hasCommander && !this.commanderChoiceAsked)
+            lines.add(Token.WarningMessage(localizer.getMessage("lblWarnNoCommanderChosen")));
+        if (cards != 100)
+            lines.add(Token.WarningMessage(localizer.getMessage("lblWarnCommanderDeckSize", cards)));
+        int top = !tokens.isEmpty() && tokens.get(0).getType() == TokenType.DECK_NAME ? 1 : 0;
+        tokens.addAll(top, lines);
     }
 
     /** A plain line after each card under the Commander heading that Forge does not have. */
@@ -281,6 +319,7 @@ public class DeckImportController {
             // The token's text is the card's name, with its set code after it or the line's count before it
             String name = token.getText().replaceFirst("^\\d+x?\\s+", "")
                     .replaceFirst("\\s*\\[[^\\]]*\\]\\s*$", "").trim();
+            commanderChoiceAsked = true;
             tokens.add(++idx, Token.WarningMessage(
                     Localizer.getInstance().getMessage("lblWarnCommanderNotInForge", name)));
         }
@@ -358,6 +397,7 @@ public class DeckImportController {
             String msg = getListOfCandidateCommandersIn(targetDeckSection, candidateCommanderTokens,
                     commandersCandidateCount);
             Token warningMsg = Token.WarningMessage(msg);
+            commanderChoiceAsked = true;
 
             // Try to add the warning message right after the deck section placeholder
             int targetSecTokenIndex = candidateCommanderTokens.get(0).getLeft() - 1;
