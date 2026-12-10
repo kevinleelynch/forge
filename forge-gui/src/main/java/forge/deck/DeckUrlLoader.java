@@ -24,6 +24,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
 public final class DeckUrlLoader {
@@ -47,13 +48,25 @@ public final class DeckUrlLoader {
     }
 
     public static String loadImportText(final String deckUrl) throws IOException {
+        return loadImportText(deckUrl, name -> false);
+    }
+
+    /**
+     * The text for the import window's card list.
+     * @param deckNameTaken whether a deck of that name is already saved where the window's deck will be saved
+     */
+    public static String loadImportText(final String deckUrl, final Predicate<String> deckNameTaken) throws IOException {
         final String normalizedUrl = normalizeUrl(deckUrl);
         final DeckUrlProvider provider = getProvider(normalizedUrl);
-        return toDialogText(provider.load(normalizedUrl, List.of()));
+        return toDialogText(provider.load(normalizedUrl, List.of()), deckNameTaken);
     }
 
     /** The text the import window's card list gets for a loaded deck: a name line first, then the cards. */
     static String toDialogText(final DeckUrlProvider.RemoteDeck remoteDeck) {
+        return toDialogText(remoteDeck, name -> false);
+    }
+
+    static String toDialogText(final DeckUrlProvider.RemoteDeck remoteDeck, final Predicate<String> deckNameTaken) {
         final String nameLine = toNameLine(remoteDeck.name());
         // A printing Forge lacks falls back to the card by name, as the deck chooser's path (load) does
         final DeckRecognizer recognizer = new DeckRecognizer();
