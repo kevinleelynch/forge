@@ -19,7 +19,6 @@ package forge.screens.deckeditor;
 
 import java.awt.*;
 import java.awt.event.*;
-import java.io.IOException;
 import java.util.*;
 import java.util.List;
 
@@ -608,24 +607,25 @@ public class DeckImport<TModel extends DeckBase> extends FDialog {
         }
         setUrlControlsEnabled(false, Localizer.getInstance().getMessage("lblLoadingEllipsis"));
         FThreads.invokeInBackgroundThread(() -> {
-            String deckText = null;
-            String error = null;
+            DeckUrlLoader.DialogLoad loaded = null;
             try {
-                // The editor's saved deck names, so the loaded deck never takes one and replaces that deck on Save
-                deckText = DeckUrlLoader.loadImportText(url, host.getDeckController().getSavedDeckNames());
-            } catch (IOException ex) {
-                error = ex.getMessage();
+                // The editor's saved deck names, so the loaded deck never takes one and replaces that deck on Save.
+                // loadForDialog turns any failure into words, so the controls below always come back.
+                loaded = DeckUrlLoader.loadForDialog(url, host.getDeckController().getSavedDeckNames());
+            } finally {
+                final String resultText = loaded == null ? null : loaded.text();
+                // No result only when an Error escaped the load (loadForDialog catches every Exception)
+                final String errorMsg = loaded == null
+                        ? Localizer.getInstance().getMessage("lblDeckUrlCouldNotRead") : loaded.error();
+                FThreads.invokeInEdtLater(() -> {
+                    setUrlControlsEnabled(true, Localizer.getInstance().getMessage("lblLoad"));
+                    if (errorMsg != null) {
+                        FOptionPane.showErrorDialog(errorMsg, Localizer.getInstance().getMessage("lblUnableToLoadDeckUrl"));
+                    } else {
+                        txtInput.setText(resultText);
+                    }
+                });
             }
-            final String resultText = deckText;
-            final String errorMsg = error;
-            FThreads.invokeInEdtLater(() -> {
-                setUrlControlsEnabled(true, Localizer.getInstance().getMessage("lblLoad"));
-                if (errorMsg != null) {
-                    FOptionPane.showErrorDialog(errorMsg, Localizer.getInstance().getMessage("lblUnableToLoadDeckUrl"));
-                } else {
-                    txtInput.setText(resultText);
-                }
-            });
         });
     }
 

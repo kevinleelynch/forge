@@ -80,7 +80,9 @@ public final class DeckUrlLoader {
         } catch (final IOException ex) {
             return new DialogLoad(null, ex.getMessage());
         } catch (final Exception ex) {
-            throw ex instanceof RuntimeException runtime ? runtime : new IllegalStateException(ex);
+            // Anything else (an answer of an unexpected shape, a bug): plain words, and the window's controls come back
+            ex.printStackTrace();
+            return new DialogLoad(null, localizer.getMessage("lblDeckUrlCouldNotRead"));
         }
     }
 
