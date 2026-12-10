@@ -126,22 +126,16 @@ final class ArchidektDeckUrlProvider implements DeckUrlProvider {
         if (Boolean.TRUE.equals(cardEntry.get("companion"))) {
             return DeckSection.Sideboard;
         }
+        // As on the site, the first category places the card
         final String firstCategory = getFirstCategory(cardEntry);
-        if (firstCategory != null && premierCategories.contains(firstCategory)) {
+        if (firstCategory == null) {
+            return DeckSection.Main;
+        }
+        if (premierCategories.contains(firstCategory) || "Commander".equalsIgnoreCase(firstCategory)) {
             return DeckSection.Commander;
         }
-        if (cardEntry.get("categories") instanceof List<?> categories) {
-            for (final Object categoryValue : categories) {
-                if (!(categoryValue instanceof String category)) {
-                    continue;
-                }
-                if ("Commander".equalsIgnoreCase(category)) {
-                    return DeckSection.Commander;
-                }
-                if ("Sideboard".equalsIgnoreCase(category)) {
-                    return DeckSection.Sideboard;
-                }
-            }
+        if ("Sideboard".equalsIgnoreCase(firstCategory)) {
+            return DeckSection.Sideboard;
         }
         return DeckSection.Main;
     }

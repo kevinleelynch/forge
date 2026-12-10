@@ -30,7 +30,8 @@ import java.util.regex.Pattern;
 
 public final class DeckUrlLoader {
     private static final Pattern PRINTING_HINT = Pattern.compile(
-            "^(\\s*\\d+\\s+.+?)\\s+\\[[A-Z0-9_]{2,7}\\](?:\\s+\\*?[0-9A-Z]+(?:\\S[0-9A-Z]*)?)?\\s*$");
+            // the card, its set code, then any collector number ("2J-b" and "118" followed by a dagger and "s" too)
+            "^(\\s*\\d+\\s+.+?)\\s+\\[[A-Z0-9_]{2,7}\\](?:\\s+\\S+)?\\s*$");
     // Every character outside the set DeckRecognizer.REX_DECK_NAME reads in a deck name
     private static final Pattern UNREAD_NAME_CHARACTERS = Pattern.compile("[^a-zA-Z0-9',/\\-\\s)\\](\\[#]");
     private static final String URL_DECK_DIR_NAME = "URL";
