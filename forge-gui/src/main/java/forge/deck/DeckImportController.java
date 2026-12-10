@@ -287,7 +287,7 @@ public class DeckImportController {
     private void checkAndFixCommanderIn(DeckSection targetDeckSection){
         // first get all tokens in sideboard, along with corresponding index
         List<Pair<Integer, Token>> sectionTokens = getTokensInSection(targetDeckSection);
-        List<Pair<Integer, Token>> candidateCommanderTokens = getAllCommanderTokens(sectionTokens);
+        List<Pair<Integer, Token>> candidateCommanderTokens = getAllCommanderTokens(sectionTokens, targetDeckSection);
 
         if (candidateCommanderTokens.isEmpty())
             return;
@@ -354,15 +354,23 @@ public class DeckImportController {
         return msg;
     }
 
-    private List<Pair<Integer, Token>> getAllCommanderTokens(List<Pair<Integer, Token>> sectionTokenPairs) {
+    private List<Pair<Integer, Token>> getAllCommanderTokens(List<Pair<Integer, Token>> sectionTokenPairs,
+                                                             DeckSection targetDeckSection) {
         List<Pair<Integer, Token>> candidateCommandersInSide = new ArrayList<>();
         for (Pair<Integer, Token> secTokenPair : sectionTokenPairs){
             Token secToken = secTokenPair.getRight();
             PaperCard card = secToken.getCard();
-            if (card != null && DeckSection.Commander.validate(card))
+            if (card != null && isCommanderCandidate(card, targetDeckSection))
                 candidateCommandersInSide.add(secTokenPair);
         }
         return candidateCommandersInSide;
+    }
+
+    private boolean isCommanderCandidate(PaperCard card, DeckSection targetDeckSection) {
+        // In the Commander section a Background counts too: it may be there as the second commander
+        if (this.currentDeckFormat == DeckFormat.Commander && targetDeckSection == DeckSection.Commander)
+            return this.currentDeckFormat.isLegalCommander(card.getRules());
+        return DeckRecognizer.isCommanderCandidate(card, this.currentDeckFormat);
     }
 
     private List<Pair<Integer, Token>> getTokensInSection(DeckSection section) {

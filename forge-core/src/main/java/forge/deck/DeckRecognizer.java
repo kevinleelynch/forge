@@ -864,13 +864,26 @@ public class DeckRecognizer {
         // could potentially go in Main)
         DeckSection matchedSection = DeckSection.matchingSection(card);
         // If it's a commander candidate, put it there.
-        if (matchedSection == DeckSection.Main && this.isAllowed(DeckSection.Commander) && DeckSection.Commander.validate(card))
+        if (matchedSection == DeckSection.Main && this.isAllowed(DeckSection.Commander) && isCommanderCandidate(card, this.deckFormat))
             return DeckSection.Commander;
         if (this.isAllowed(matchedSection))
             return matchedSection;
         // if matched section is not allowed, try to match the card to main.
         // if that won't work, return matched section as this will potentially be an unsupported card!
         return DeckSection.Main.validate(card) ? DeckSection.Main : matchedSection;
+    }
+
+    /**
+     * Whether the importer may take a card as the deck's commander. In the Commander deck format only a card that can
+     * lead the deck on its own counts (the format's own commander rule; a Background only next to a commander that
+     * chooses one), not a planeswalker without "can be your commander" or a signature spell. In any other format,
+     * anything the Commander section takes.
+     */
+    public static boolean isCommanderCandidate(final PaperCard card, final DeckFormat deckFormat) {
+        if (deckFormat == DeckFormat.Commander) {
+            return deckFormat.isLegalCommander(card.getRules()) && !card.getRules().canBeBackground();
+        }
+        return DeckSection.Commander.validate(card);
     }
 
     private boolean hasGameFormatConstraints() {
